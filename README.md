@@ -15,7 +15,7 @@ Dashboard web siêu nhẹ (0 thư viện ngoài) hiển thị **mức sử dụn
 
 ### 1. Clone dự án
 ```bash
-git clone https://github.com/thawngscof/ai-token-dashboard.git
+git clone https://github.com/thangwskof/ai-token-dashboard.git
 cd ai-token-dashboard
 ```
 
