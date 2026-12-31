@@ -53,6 +53,7 @@ DEFAULT_CONFIG = {
     "agy_plan": "AI Pro",
     "agy_5h_eff": 10_000_000,
     "agy_weekly_eff": 70_000_000,
+    "wireless_adb_targets": [],
 }
 
 _FILE_CACHE: dict[str, tuple[int, int, list[dict]]] = {}
@@ -110,13 +111,89 @@ def get_connected_adb_serials(adb_bin: str) -> list[str]:
         return []
 
 
+def remember_wireless_target(target: str) -> None:
+    if ":" not in target:
+        return
+    cfg = load_config()
+    targets = list(cfg.get("wireless_adb_targets") or [])
+    if target in targets:
+        if targets[0] == target:
+            return
+        targets.remove(target)
+    targets.insert(0, target)
+    save_config({"wireless_adb_targets": targets[:5]})
+
+
+def get_phone_wifi_ip(adb_bin: str, serial: str) -> str | None:
+    try:
+        out = subprocess.check_output(
+            [adb_bin, "-s", serial, "shell", "ip addr show wlan0"],
+            stderr=subprocess.DEVNULL,
+            timeout=2.0,
+            text=True,
+        )
+        m = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", out)
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    return None
+
+
+def discover_mdns_targets(adb_bin: str) -> list[str]:
+    """Discover Android 11+ Wireless Debugging devices via adb mdns services."""
+    targets: list[str] = []
+    try:
+        out = subprocess.check_output(
+            [adb_bin, "mdns", "services"],
+            stderr=subprocess.DEVNULL,
+            timeout=2.0,
+            text=True,
+        )
+        for line in out.splitlines():
+            if "_adb-tls-connect._tcp" in line:
+                m = re.search(r"(\d+\.\d+\.\d+\.\d+:\d+)", line)
+                if m and m.group(1) not in targets:
+                    targets.append(m.group(1))
+    except Exception:
+        pass
+    return targets
+
+
+def try_auto_reconnect(adb_bin: str, existing_serials: list[str]) -> list[str]:
+    """Auto-connect saved wireless targets and mDNS-discovered devices when none are online."""
+    cfg = load_config()
+    candidates: list[str] = []
+    for t in (cfg.get("wireless_adb_targets") or []):
+        if t not in candidates and t not in existing_serials:
+            candidates.append(t)
+    for t in discover_mdns_targets(adb_bin):
+        if t not in candidates and t not in existing_serials:
+            candidates.append(t)
+
+    for target in candidates:
+        try:
+            subprocess.run(
+                [adb_bin, "connect", target],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3.0,
+            )
+        except Exception:
+            pass
+    return get_connected_adb_serials(adb_bin) if candidates else existing_serials
+
+
 def activity_wake_loop(port: int) -> None:
     """Wake connected Android screen (USB or Wi-Fi ADB) whenever Mac keyboard/mouse is active."""
     active_window = float(os.environ.get("WAKE_IDLE_THRESHOLD", "25"))
     poke_interval = float(os.environ.get("WAKE_POKE_INTERVAL", "16"))
+    reconnect_interval = 15.0
     was_active = False
     last_poke = 0.0
+    last_reconnect = 0.0
     last_serials: set[str] = set()
+    usb_provisioned: set[str] = set()
 
     while True:
         time.sleep(1.5)
@@ -130,33 +207,63 @@ def activity_wake_loop(port: int) -> None:
             _WAKE_STATE["adb_connected"] = False
             continue
 
+        now = time.time()
         serials = get_connected_adb_serials(adb_bin)
+
+        # Auto-reconnect saved Wi-Fi / mDNS targets when disconnected
+        if not serials and (now - last_reconnect >= reconnect_interval):
+            last_reconnect = now
+            serials = try_auto_reconnect(adb_bin, serials)
+
         _WAKE_STATE["adb_connected"] = bool(serials)
+        _WAKE_STATE["devices"] = serials
         if not serials:
             last_serials = set()
             was_active = False
             continue
 
-        # Ensure USB reverse tunnel & normal sleep timeout on newly attached devices
+        # Handle newly attached devices (save wireless targets, auto-enable tcpip on USB)
         cur_set = set(serials)
         for s in cur_set - last_serials:
+            if ":" in s:
+                try:
+                    remember_wireless_target(s)
+                except Exception:
+                    pass
             try:
                 subprocess.run([adb_bin, "-s", s, "shell", "svc", "power", "stayon", "false"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.0)
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
                 if ":" not in s:
                     subprocess.run([adb_bin, "-s", s, "reverse", f"tcp:{port}", f"tcp:{port}"],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.0)
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
+                    # Auto-provision wireless ADB tcpip:5555 once per USB attach
+                    if s not in usb_provisioned:
+                        usb_provisioned.add(s)
+                        wifi_ip = get_phone_wifi_ip(adb_bin, s)
+                        if wifi_ip:
+                            target = f"{wifi_ip}:5555"
+                            remember_wireless_target(target)
+                            if target not in cur_set:
+                                subprocess.run([adb_bin, "-s", s, "tcpip", "5555"],
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
+                                time.sleep(1.0)
+                                subprocess.run([adb_bin, "connect", target],
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
             except Exception:
                 pass
+
+        # Clean up usb_provisioned when cable is unplugged
+        usb_provisioned &= {s for s in cur_set if ":" not in s}
         last_serials = cur_set
 
-        now = time.time()
         is_active = idle < active_window
         just_resumed = is_active and (not was_active or idle < 3.0)
         needs_keepalive = is_active and (now - last_poke >= poke_interval)
 
-        if just_resumed and (now - last_poke >= 3.0) or needs_keepalive:
-            for s in serials:
+        if (just_resumed and (now - last_poke >= 3.0)) or needs_keepalive:
+            # Prefer waking wireless or USB once (avoid waking same phone twice if both attached)
+            targets_to_wake = [s for s in serials if ":" not in s] or serials
+            for s in targets_to_wake:
                 try:
                     subprocess.run(
                         [adb_bin, "-s", s, "shell", "input", "keyevent", "KEYCODE_WAKEUP"],
@@ -207,6 +314,14 @@ def save_config(updates: dict) -> dict:
             cfg["agy_plan"] = plan
             cfg["agy_5h_eff"] = PLAN_PRESETS["antigravity"][plan]["h5_eff"]
             cfg["agy_weekly_eff"] = PLAN_PRESETS["antigravity"][plan]["weekly_eff"]
+
+        if "wireless_adb_targets" in updates and isinstance(updates["wireless_adb_targets"], list):
+            seen: list[str] = []
+            for t in updates["wireless_adb_targets"]:
+                s = str(t).strip()
+                if s and ":" in s and s not in seen:
+                    seen.append(s)
+            cfg["wireless_adb_targets"] = seen[:5]
 
         CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         return cfg
