@@ -43,6 +43,17 @@ Script sẽ tạo và kích hoạt LaunchAgent tại `~/Library/LaunchAgents/com
 
 > **Lưu ý quyền macOS:** Nếu lần đầu chạy `launchd` hoặc Terminal mà macOS hỏi quyền đọc thư mục `~/Library/Application Support/Claude`, hãy chọn **Allow** (hoặc cấp quyền đọc cho Terminal/python3 nếu cần).
 
+### 4. Tự động đánh thức màn hình điện thoại khi gõ phím / di chuột trên Mac
+`server.py` tích hợp sẵn bộ theo dõi `IOHIDSystem` (`HIDIdleTime`, không cần cấp quyền Accessibility):
+- Khi bạn **gõ phím hoặc di chuột trên Mac**, màn hình điện thoại tự động sáng lên ngay lập tức và giữ sáng suốt lúc bạn đang làm việc.
+- Khi bạn ngừng thao tác quá ~25 giây, điện thoại tự tắt màn hình theo thời gian chờ mặc định để tiết kiệm pin.
+- **Hoạt động qua cáp USB** ngay lập tức (chỉ cần cắm cáp với USB Debugging).
+- **Hoạt động không dây qua Wi-Fi** (không cần cắm cáp): cắm cáp 1 lần rồi chạy:
+  ```bash
+  ./enable-wireless-wake.sh
+  ```
+  Sau đó rút dây cáp — mỗi lần bạn gõ phím/di chuột trên Mac, màn hình điện thoại vẫn tự sáng qua Wi-Fi! *(Lưu ý: cần Wi-Fi nhà hoặc Wi-Fi không bật Client Isolation; tắt tính năng này bằng `AUTO_WAKE=0`).*
+
 ---
 
 ## Dùng với điện thoại Android làm màn hình phụ

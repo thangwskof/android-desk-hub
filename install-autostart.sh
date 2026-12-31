@@ -36,10 +36,14 @@ cat > "${PLIST_PATH}" <<EOF
 
   <key>EnvironmentVariables</key>
   <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>PORT</key>
     <string>${PORT}</string>
     <key>HOST</key>
     <string>0.0.0.0</string>
+    <key>AUTO_WAKE</key>
+    <string>1</string>
   </dict>
 
   <key>RunAtLoad</key>

@@ -12,7 +12,10 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
+import shutil
 import socket
+import subprocess
 import threading
 import time
 from datetime import datetime, timezone
@@ -56,6 +59,117 @@ _FILE_CACHE: dict[str, tuple[int, int, list[dict]]] = {}
 _DESKTOP_CACHE: tuple[int, int, dict | None] = (0, 0, None)
 _CACHE_LOCK = threading.Lock()
 _CONFIG_LOCK = threading.Lock()
+_HID_RE = re.compile(r'"HIDIdleTime"\s*=\s*(\d+)')
+_WAKE_STATE: dict[str, object] = {
+    "enabled": os.environ.get("AUTO_WAKE", "1") != "0",
+    "mac_idle_sec": 0.0,
+    "adb_connected": False,
+    "last_wake_ts": 0.0,
+}
+
+
+def get_mac_idle_seconds() -> float | None:
+    """Return seconds since last macOS keyboard/mouse input (no Accessibility permission needed)."""
+    try:
+        out = subprocess.check_output(
+            ["/usr/sbin/ioreg", "-c", "IOHIDSystem"],
+            stderr=subprocess.DEVNULL,
+            timeout=1.5,
+            text=True,
+        )
+        m = _HID_RE.search(out)
+        if m:
+            return int(m.group(1)) / 1_000_000_000.0
+    except Exception:
+        pass
+    return None
+
+
+def find_adb() -> str | None:
+    for candidate in ("/opt/homebrew/bin/adb", "/usr/local/bin/adb", shutil.which("adb")):
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def get_connected_adb_serials(adb_bin: str) -> list[str]:
+    try:
+        out = subprocess.check_output(
+            [adb_bin, "devices"],
+            stderr=subprocess.DEVNULL,
+            timeout=2.0,
+            text=True,
+        )
+        serials = []
+        for line in out.splitlines()[1:]:
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1] == "device":
+                serials.append(parts[0])
+        return serials
+    except Exception:
+        return []
+
+
+def activity_wake_loop(port: int) -> None:
+    """Wake connected Android screen (USB or Wi-Fi ADB) whenever Mac keyboard/mouse is active."""
+    active_window = float(os.environ.get("WAKE_IDLE_THRESHOLD", "25"))
+    poke_interval = float(os.environ.get("WAKE_POKE_INTERVAL", "16"))
+    was_active = False
+    last_poke = 0.0
+    last_serials: set[str] = set()
+
+    while True:
+        time.sleep(1.5)
+        idle = get_mac_idle_seconds()
+        if idle is None:
+            continue
+        _WAKE_STATE["mac_idle_sec"] = round(idle, 1)
+
+        adb_bin = find_adb()
+        if not adb_bin:
+            _WAKE_STATE["adb_connected"] = False
+            continue
+
+        serials = get_connected_adb_serials(adb_bin)
+        _WAKE_STATE["adb_connected"] = bool(serials)
+        if not serials:
+            last_serials = set()
+            was_active = False
+            continue
+
+        # Ensure USB reverse tunnel & normal sleep timeout on newly attached devices
+        cur_set = set(serials)
+        for s in cur_set - last_serials:
+            try:
+                subprocess.run([adb_bin, "-s", s, "shell", "svc", "power", "stayon", "false"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.0)
+                if ":" not in s:
+                    subprocess.run([adb_bin, "-s", s, "reverse", f"tcp:{port}", f"tcp:{port}"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.0)
+            except Exception:
+                pass
+        last_serials = cur_set
+
+        now = time.time()
+        is_active = idle < active_window
+        just_resumed = is_active and (not was_active or idle < 3.0)
+        needs_keepalive = is_active and (now - last_poke >= poke_interval)
+
+        if just_resumed and (now - last_poke >= 3.0) or needs_keepalive:
+            for s in serials:
+                try:
+                    subprocess.run(
+                        [adb_bin, "-s", s, "shell", "input", "keyevent", "KEYCODE_WAKEUP"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=2.0,
+                    )
+                except Exception:
+                    pass
+            last_poke = now
+            _WAKE_STATE["last_wake_ts"] = now
+
+        was_active = is_active
 
 
 def load_config() -> dict:
@@ -480,6 +594,7 @@ def build_metrics() -> dict:
         "burn_rate_tpm": claude_q["burn_rate_tpm"] + agy_q["burn_rate_tpm"],
         "claude": claude_q,
         "antigravity": agy_q,
+        "wake": dict(_WAKE_STATE),
         "config": cfg,
         "presets": PLAN_PRESETS,
     }
@@ -537,8 +652,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
 def main() -> None:
     port = int(os.environ.get("PORT", "8787"))
     host = os.environ.get("HOST", "0.0.0.0")
+    if _WAKE_STATE["enabled"]:
+        t = threading.Thread(target=activity_wake_loop, args=(port,), daemon=True)
+        t.start()
     server = ThreadingHTTPServer((host, port), DashboardHandler)
-    print(f"AI Quota Monitor running at http://{host}:{port}", flush=True)
+    print(f"AI Quota Monitor running at http://{host}:{port} (auto-wake={_WAKE_STATE['enabled']})", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
