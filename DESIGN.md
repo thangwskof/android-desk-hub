@@ -1,6 +1,6 @@
-# DESIGN.md — AI Quota & Token Monitor Design System
+# DESIGN.md — Android Desk Hub Design System
 
-> **Single Source of Truth** cho toàn bộ giao diện frontend của dự án `ai-token-dashboard`.
+> **Single Source of Truth** cho toàn bộ giao diện frontend của dự án `android-desk-hub`.
 > Mọi chỉnh sửa hoặc trang mới **BẮT BUỘC** đọc tài liệu này trước khi viết code và chỉ được sử dụng các **Design Tokens** đã định nghĩa.
 
 ---
@@ -9,7 +9,8 @@
 
 ### Bối cảnh dự án & thiết bị mục tiêu
 - **Sản phẩm:** Màn hình giám sát hạn mức & mức tiêu thụ AI thời gian thực (**Claude** + **Antigravity**) theo chu kỳ **5 giờ (5H)** và **7 ngày (Weekly)**.
-- **Thiết bị chính:** Điện thoại **vivo V2134** đặt ngang làm màn hình phụ trên bàn (`1600×720` px / `800×360` dp, chip Helio P35 + GPU PowerVR GE8320, trình duyệt Lightning fullscreen), đồng thời thích ứng tốt trên điện thoại dọc và desktop.
+- **Thiết bị chính:** Điện thoại Android cũ chạy ngang làm **Desk Info Hub** để bàn (hỗ trợ cả **Android 9+ / WebView Chromium 71+** với WallPanel Kiosk lẫn Android mới hơn, khung nhìn ngang thực tế `760×360`–`800×360` dp), đồng thời thích ứng tốt trên điện thoại dọc (`< 600px`) và desktop (`≥ 840px`).
+- **Tương thích Chromium 71:** Không dùng `inset:` (dùng `top/right/bottom/left`), bọc `clamp()` trong `@supports (width: clamp(1px, 2px, 3px))`, kèm `grid-gap` trước `gap` và margin theo token cho flexbox.
 - **Tech Stack:** HTML5 + CSS3 thuần + Vanilla JS + Inline SVG (0 thư viện ngoài, không dùng `backdrop-filter: blur` gây nặng GPU di động).
 
 ### So sánh 6 hệ thống thiết kế
@@ -35,8 +36,16 @@ Sử dụng **IBM Carbon 2x Telemetry** làm nền tảng cấu trúc & thang kh
 | Class (M3) | Điều kiện Viewport | Số cột chính | Bố cục chuẩn | Margin ngoài | Gutter giữa khối |
 | :--- | :--- | :---: | :--- | :---: | :---: |
 | **Compact** (Mobile dọc) | `width < 600px` | 1 cột (4 sub-cols) | Xếp dọc 2 thẻ Provider, mỗi thẻ 2 đồng hồ ngang | `--sp-3` (`8px`) | `--sp-3` (`8px`) |
-| **Medium Landscape** (vivo V2134 ngang) | `width: 600px–839px` & `height ≤ 450px` | 2 cột bằng nhau (8 sub-cols) | 2 thẻ **Claude** \| **Antigravity** song song, mỗi thẻ chứa 2 vòng đo `5H` + `Weekly` ngang, thanh dock đáy `28px` | `--sp-4` (`12px`) | `--sp-4` (`12px`) |
+| **Medium Landscape** (Android ngang) | `width: 600px–839px` & `height ≤ 450px` | 2 cột bằng nhau (8 sub-cols) | 2 thẻ **Claude** \| **Antigravity** song song, mỗi thẻ chứa 2 vòng đo `5H` + `Weekly` ngang, thanh dock đáy `28px` | `--sp-4` (`12px`) | `--sp-4` (`12px`) |
 | **Expanded / Desktop** | `width ≥ 840px` | 2 cột căn giữa (`max-width: 1120px`) | 2 thẻ rộng thoáng + khoảng thở lớn hơn | `--sp-6` (`24px`) | `--sp-5` (`16px`) |
+
+### Chế độ StandBy (Đồng hồ để bàn + Âm lịch + Thời tiết + AQI)
+- Khi Mac nghỉ `≥ 90s` (hoặc mất kết nối/tắt Mac sau ~9 giây), bố cục tự chuyển sang lưới 2 cột **`1.15fr 1fr`**: thẻ trái **Đồng hồ số lớn + Âm lịch Việt Nam (UTC+7)** (+ tóm tắt `Claude 5H` / `AGY 5H`), thẻ phải **Thời tiết + Chất lượng không khí (US AQI / PM2.5)** (icon SVG màu token, gợi ý 12h, 4 mốc giờ, độ ẩm/gió/UV).
+- Tự giữ sáng liên tục trong ngày (`07:00–23:00`: độ sáng `220` lúc làm việc / `170` lúc StandBy) và tự tối ban đêm (`23:00–07:00`, kèm `#nightVeil` cục bộ khi tắt Mac).
+
+### Màn hình 3 — Deck (Pomodoro + Host Stream Deck)
+- Lưới 2 cột bằng nhau: thẻ trái **Pomodoro Timer** (dùng chung vòng đo SVG radial, các mốc `25p / 5p / 15p`, chuông WebAudio nhẹ, không tự chuyển màn khi đang đếm giờ), thẻ phải **Host Deck** (lưới `3×2` gồm 6 nút đa nền tảng macOS/Ubuntu/Windows: `Tắt tiếng`, `Giảm âm`, `Tăng âm`, `Antigravity`, `Claude`, `Tắt màn`).
+- Thanh dock đáy dời nút điều hướng (`AI`, `Đồng hồ`, `Deck`, `⚙`) sang bên trái và chừa vùng an toàn `48px` bên phải để không bị nút menu nổi của WallPanel che mất.
 
 ### Quy tắc Safe Area & Thanh trình duyệt di động
 - Luôn tôn trọng `env(safe-area-inset-*)` để tránh camera nốt ruồi, góc bo phần cứng và thanh điều hướng Android.
@@ -121,6 +130,10 @@ Không dùng nền trắng chói hoặc `backdrop-filter: blur()`. Phân tầng 
 | **Level 3 — Sub-metric** | `--fs-body` | `12px` | `600` | `Đã dùng X%`, tổng hôm nay, tốc độ |
 | **Level 4 — Label** | `--fs-sm` | `11px` | `600` | Nhãn `5 GIỜ (5H)`, `TUẦN (7 NGÀY)`, thời gian reset |
 | **Level 5 — Micro** | `--fs-xs` | `10px` | `700` | Chữ `CÒN TRỐNG`, badge `LIVE`, thông số phụ chân ô |
+| **StandBy Clock** | `--fs-clock` | `64px` (`clamp(52px, 10.5vw, 92px)`) | `800` | Giờ số lớn (`HH:MM`) trong chế độ Đồng hồ để bàn |
+| **StandBy Seconds** | `--fs-clock-sec` | `20px` | `700` | Giây (`:SS`) bên cạnh giờ chính |
+| **StandBy Date** | `--fs-date` | `14px` | `700` | Thứ và ngày tháng tiếng Việt |
+| **Weather Hero Temp** | `--fs-wtemp` | `40px` (`clamp(36px, 6.2vw, 56px)`) | `800` | Nhiệt độ hiện tại trong thẻ Thời tiết |
 
 ---
 
@@ -149,4 +162,4 @@ Sau mỗi lần tạo mới hoặc sửa giao diện frontend, phải chụp ả
 2. **Căn chỉnh & đối xứng:** Hàng tiêu đề, tâm vòng đo và mép dưới của 2 cột thẳng hàng tuyệt đối.
 3. **Thứ bậc thị giác:** Nhìn lướt trong 1 giây phải nhận ra ngay `% còn trống` > `nền tảng` > `5H / Weekly` > `thời gian reset`.
 4. **Khoảng trắng & độ tương phản:** Không chồng chữ, không dính sát viền, chữ số đọc rõ ở độ sáng trung bình.
-5. **Khả năng thích ứng di động:** Kiểm tra thực tế trên **vivo V2134** (`1600×720` ngang toàn màn hình) và đảm bảo responsive không vỡ trên viewport dọc `< 600px`.
+5. **Khả năng thích ứng di động:** Kiểm tra thực tế trên màn hình Android ngang (`760×360`–`800×360` dp toàn màn hình) và đảm bảo responsive không vỡ trên viewport dọc `< 600px`.

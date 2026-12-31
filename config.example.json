@@ -1,0 +1,20 @@
+{
+  "claude_plan": "Max 5x",
+  "claude_5h_eff": 15000000,
+  "claude_weekly_eff": 120000000,
+  "agy_plan": "AI Pro",
+  "agy_5h_eff": 10000000,
+  "agy_weekly_eff": 70000000,
+  "wireless_adb_targets": [],
+  "wallpanel_ip": "",
+  "wallpanel_port": 2971,
+  "wallpanel_mac": "",
+  "wallpanel_bright_awake": 220,
+  "wallpanel_bright_standby": 170,
+  "wallpanel_idle_sleep_sec": 90,
+  "wallpanel_mode": "standby",
+  "wallpanel_night_sleep": true,
+  "wallpanel_night_start": "23:00",
+  "wallpanel_night_end": "07:00",
+  "weather_city": ""
+}

@@ -1,4 +1,4 @@
-# Project Agent Rules — AI Quota & Token Monitor
+# Project Agent Rules — Android Desk Hub
 
 1. **Design System Mandatory:** Before creating or modifying any frontend file (`index.html`, CSS, SVG, UI layout), always read `DESIGN.md` and follow the `frontend-design-system` skill in `.agents/skills/frontend-design-system/SKILL.md`.
 2. **Strict Token Compliance:** Only use CSS Custom Properties declared in `:root` (from `DESIGN.md`). Never add arbitrary spacing, border radii, font sizes, hardcoded hex colors outside `:root`, or `backdrop-filter: blur`.

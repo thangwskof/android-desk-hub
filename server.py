@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Lightweight AI Quota & Token Monitor Server (Claude Desktop + Claude Code + Antigravity)
+Android Desk Hub — Lightweight Desk Info Hub & AI Quota Server (Claude + Antigravity + Weather/AQI + Deck)
 - Claude: Reads official server-synced 5h (fh) & 7-day weekly (sd) usage directly from
   Claude Desktop's plan-usage-history.json, enriched with local Claude Code JSONL stats.
 - Antigravity: Reads real local transcript.jsonl logs with 5h rolling window & 7-day tracking.
@@ -16,16 +16,34 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
+import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, urlparse
+
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+IS_WINDOWS = sys.platform in ("win32", "cygwin")
 
 HOME = Path.home()
 CLAUDE_ROOT = HOME / ".claude" / "projects"
-CLAUDE_DESKTOP_USAGE = HOME / "Library" / "Application Support" / "Claude" / "plan-usage-history.json"
+
+
+def _resolve_claude_desktop_usage() -> Path:
+    if IS_MAC:
+        return HOME / "Library" / "Application Support" / "Claude" / "plan-usage-history.json"
+    if IS_WINDOWS:
+        appdata = os.environ.get("APPDATA") or str(HOME / "AppData" / "Roaming")
+        return Path(appdata) / "Claude" / "plan-usage-history.json"
+    xdg = os.environ.get("XDG_CONFIG_HOME") or str(HOME / ".config")
+    return Path(xdg) / "Claude" / "plan-usage-history.json"
+
+
+CLAUDE_DESKTOP_USAGE = _resolve_claude_desktop_usage()
 AGY_BRAIN_ROOT = HOME / ".gemini" / "antigravity" / "brain"
 BASE_DIR = Path(__file__).resolve().parent
 INDEX_HTML_PATH = BASE_DIR / "index.html"
@@ -54,7 +72,371 @@ DEFAULT_CONFIG = {
     "agy_5h_eff": 10_000_000,
     "agy_weekly_eff": 70_000_000,
     "wireless_adb_targets": [],
+    "wallpanel_ip": "",
+    "wallpanel_port": 2971,
+    "wallpanel_mac": "",
+    "wallpanel_bright_awake": 220,
+    "wallpanel_bright_standby": 170,
+    "wallpanel_idle_sleep_sec": 90,
+    "wallpanel_mode": "standby",
+    "wallpanel_night_sleep": True,
+    "wallpanel_night_start": "23:00",
+    "wallpanel_night_end": "07:00",
+    "weather_city": "",
 }
+
+WEATHER_CACHE_SEC = 900
+_WEATHER_LOCK = threading.Lock()
+_WEATHER_CACHE: dict[str, object] = {"ts": 0.0, "city_key": None, "data": None, "fetching": False}
+_PHONE_BATT_LOCK = threading.Lock()
+_PHONE_BATT: dict[str, object] = {
+    "level": None,
+    "charging": False,
+    "ts": 0.0,
+    "last_alert_state": "",
+    "last_alert_ts": 0.0,
+}
+
+
+def _notify_mac(title: str, message: str) -> None:
+    safe_t = str(title).replace("\\", "").replace('"', "'").replace("\n", " ")
+    safe_m = str(message).replace("\\", "").replace('"', "'").replace("\n", " ")
+    try:
+        if IS_MAC:
+            script = f'display notification "{safe_m}" with title "{safe_t}"'
+            subprocess.run(
+                ["/usr/bin/osascript", "-e", script],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.0,
+            )
+            return
+        if IS_LINUX:
+            notify_bin = shutil.which("notify-send")
+            if notify_bin:
+                subprocess.run(
+                    [notify_bin, "-a", "Android Desk Hub", safe_t, safe_m],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2.0,
+                )
+            return
+        if IS_WINDOWS:
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "Add-Type -AssemblyName System.Drawing; "
+                "$n = New-Object System.Windows.Forms.NotifyIcon; "
+                "$n.Icon = [System.Drawing.SystemIcons]::Information; "
+                "$n.Visible = $true; "
+                "$n.ShowBalloonTip(5000, $env:ADH_TITLE, $env:ADH_MSG, [System.Windows.Forms.ToolTipIcon]::Info); "
+                "Start-Sleep -Milliseconds 500; "
+                "$n.Dispose()"
+            )
+            env = os.environ.copy()
+            env["ADH_TITLE"] = safe_t
+            env["ADH_MSG"] = safe_m
+            subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5.0,
+            )
+    except Exception:
+        pass
+
+
+def record_phone_battery(level_raw: object, charging_raw: object) -> dict:
+    level = max(0, min(100, int(round(float(level_raw)))))
+    charging = bool(charging_raw)
+    now = time.time()
+    alert_title = ""
+    alert_msg = ""
+
+    with _PHONE_BATT_LOCK:
+        _PHONE_BATT["level"] = level
+        _PHONE_BATT["charging"] = charging
+        _PHONE_BATT["ts"] = now
+
+        new_state = ""
+        if not charging and level <= 20:
+            new_state = "low"
+        elif charging and level >= 80:
+            new_state = "high"
+
+        prev_state = str(_PHONE_BATT["last_alert_state"] or "")
+        last_ts = float(_PHONE_BATT["last_alert_ts"] or 0.0)
+        if not new_state:
+            _PHONE_BATT["last_alert_state"] = ""
+        elif new_state != prev_state or (now - last_ts) >= 1800.0:
+            _PHONE_BATT["last_alert_state"] = new_state
+            _PHONE_BATT["last_alert_ts"] = now
+            if new_state == "low":
+                alert_title = "Điện thoại HUD sắp hết pin"
+                alert_msg = f"Pin còn {level}% — Cắm sạc ngay để tránh sập nguồn."
+            else:
+                alert_title = "Điện thoại HUD đã sạc đủ pin"
+                alert_msg = f"Pin đạt {level}% — Rút sạc để bảo vệ pin."
+
+        snapshot = {
+            "level": _PHONE_BATT["level"],
+            "charging": _PHONE_BATT["charging"],
+            "ts": _PHONE_BATT["ts"],
+        }
+
+    if alert_title:
+        threading.Thread(target=_notify_mac, args=(alert_title, alert_msg), daemon=True).start()
+    return snapshot
+
+
+def get_phone_battery_snapshot() -> dict:
+    with _PHONE_BATT_LOCK:
+        return {
+            "level": _PHONE_BATT["level"],
+            "charging": _PHONE_BATT["charging"],
+            "ts": _PHONE_BATT["ts"],
+        }
+
+
+def get_mac_volume() -> dict:
+    try:
+        if IS_MAC:
+            out = subprocess.check_output(
+                ["/usr/bin/osascript", "-e", "get volume settings"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2.0,
+            )
+            m_v = re.search(r"output volume:(\d+)", out)
+            m_m = re.search(r"output muted:(true|false)", out)
+            return {
+                "volume": int(m_v.group(1)) if m_v else None,
+                "muted": bool(m_m and m_m.group(1) == "true"),
+            }
+        if IS_LINUX:
+            if shutil.which("pactl"):
+                v_out = subprocess.check_output(
+                    ["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2.0,
+                )
+                m_out = subprocess.check_output(
+                    ["pactl", "get-sink-mute", "@DEFAULT_SINK@"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2.0,
+                )
+                m_v = re.search(r"(\d+)%", v_out)
+                return {
+                    "volume": int(m_v.group(1)) if m_v else None,
+                    "muted": "yes" in m_out.lower(),
+                }
+            if shutil.which("amixer"):
+                out = subprocess.check_output(
+                    ["amixer", "get", "Master"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=2.0,
+                )
+                m_v = re.search(r"\[(\d+)%\]", out)
+                return {
+                    "volume": int(m_v.group(1)) if m_v else None,
+                    "muted": "[off]" in out.lower(),
+                }
+    except Exception:
+        pass
+    return {"volume": None, "muted": False}
+
+
+def _launch_linux_app(cmds: list[str], desktop_name: str) -> None:
+    for cmd in cmds:
+        path = shutil.which(cmd)
+        if path:
+            subprocess.Popen(
+                [path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return
+    if shutil.which("gtk-launch"):
+        subprocess.run(
+            ["gtk-launch", desktop_name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3.0,
+            check=True,
+        )
+        return
+    raise RuntimeError(f"App not found: {desktop_name}")
+
+
+def _launch_windows_app(bin_names: list[str], candidate_paths: list[Path]) -> None:
+    for name in bin_names:
+        found = shutil.which(name)
+        if found:
+            os.startfile(found)  # type: ignore[attr-defined]
+            return
+    for p in candidate_paths:
+        if p.exists():
+            os.startfile(str(p))  # type: ignore[attr-defined]
+            return
+    raise RuntimeError(f"App not found: {', '.join(bin_names)}")
+
+
+def _windows_media_key(vk_code: int, count: int = 1) -> None:
+    import ctypes
+
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    for _ in range(count):
+        user32.keybd_event(vk_code, 0, 0, 0)
+        user32.keybd_event(vk_code, 0, 2, 0)
+
+
+def run_mac_action(action: str) -> dict:
+    act = str(action or "").strip()
+    if IS_MAC:
+        if act == "mute":
+            subprocess.run(
+                ["/usr/bin/osascript", "-e", "set volume output muted (not (output muted of (get volume settings)))"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.5,
+                check=True,
+            )
+            vs = get_mac_volume()
+            return {"action": act, "label": "Đã tắt tiếng" if vs["muted"] else "Đã bật tiếng", **vs}
+        if act == "vol_down":
+            subprocess.run(
+                [
+                    "/usr/bin/osascript",
+                    "-e", "set v to (output volume of (get volume settings)) - 10",
+                    "-e", "if v < 0 then set v to 0",
+                    "-e", "set volume output volume v",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.5,
+                check=True,
+            )
+            vs = get_mac_volume()
+            lbl = f"Âm lượng {vs['volume']}%" if vs["volume"] is not None else "Đã giảm âm"
+            return {"action": act, "label": lbl, **vs}
+        if act == "vol_up":
+            subprocess.run(
+                [
+                    "/usr/bin/osascript",
+                    "-e", "set v to (output volume of (get volume settings)) + 10",
+                    "-e", "if v > 100 then set v to 100",
+                    "-e", "set volume output volume v",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.5,
+                check=True,
+            )
+            vs = get_mac_volume()
+            lbl = f"Âm lượng {vs['volume']}%" if vs["volume"] is not None else "Đã tăng âm"
+            return {"action": act, "label": lbl, **vs}
+        if act == "open_antigravity":
+            subprocess.run(["/usr/bin/open", "-a", "Antigravity"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0, check=True)
+            return {"action": act, "label": "Đã mở Antigravity"}
+        if act == "open_claude":
+            subprocess.run(["/usr/bin/open", "-a", "Claude"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0, check=True)
+            return {"action": act, "label": "Đã mở Claude"}
+        if act == "sleep_display":
+            subprocess.run(["/usr/bin/pmset", "displaysleepnow"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0, check=True)
+            return {"action": act, "label": "Đã tắt màn hình"}
+        raise ValueError(f"Unsupported action: {act}")
+
+    if IS_LINUX:
+        if act == "mute":
+            if shutil.which("pactl"):
+                subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.5, check=True)
+            elif shutil.which("amixer"):
+                subprocess.run(["amixer", "set", "Master", "toggle"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.5, check=True)
+            else:
+                raise RuntimeError("No audio tool found (pactl/amixer)")
+            vs = get_mac_volume()
+            return {"action": act, "label": "Đã tắt tiếng" if vs["muted"] else "Đã bật tiếng", **vs}
+        if act == "vol_down":
+            if shutil.which("pactl"):
+                subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "-10%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.5, check=True)
+            elif shutil.which("amixer"):
+                subprocess.run(["amixer", "set", "Master", "10%-"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.5, check=True)
+            else:
+                raise RuntimeError("No audio tool found (pactl/amixer)")
+            vs = get_mac_volume()
+            lbl = f"Âm lượng {vs['volume']}%" if vs["volume"] is not None else "Đã giảm âm"
+            return {"action": act, "label": lbl, **vs}
+        if act == "vol_up":
+            if shutil.which("pactl"):
+                subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+10%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.5, check=True)
+            elif shutil.which("amixer"):
+                subprocess.run(["amixer", "set", "Master", "10%+"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.5, check=True)
+            else:
+                raise RuntimeError("No audio tool found (pactl/amixer)")
+            vs = get_mac_volume()
+            lbl = f"Âm lượng {vs['volume']}%" if vs["volume"] is not None else "Đã tăng âm"
+            return {"action": act, "label": lbl, **vs}
+        if act == "open_antigravity":
+            _launch_linux_app(["antigravity"], "antigravity")
+            return {"action": act, "label": "Đã mở Antigravity"}
+        if act == "open_claude":
+            _launch_linux_app(["claude-desktop", "claude"], "claude-desktop")
+            return {"action": act, "label": "Đã mở Claude"}
+        if act == "sleep_display":
+            attempts = [
+                ["xset", "dpms", "force", "off"],
+                [
+                    "busctl", "--user", "set-property",
+                    "org.gnome.Mutter.DisplayConfig",
+                    "/org/gnome/Mutter/DisplayConfig",
+                    "org.gnome.Mutter.DisplayConfig",
+                    "PowerSaveMode", "i", "1",
+                ],
+                ["loginctl", "lock-session"],
+            ]
+            for cmd in attempts:
+                if shutil.which(cmd[0]):
+                    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0)
+                    if r.returncode == 0:
+                        return {"action": act, "label": "Đã khóa màn hình" if cmd[0] == "loginctl" else "Đã tắt màn hình"}
+            raise RuntimeError("No display sleep command available")
+        raise ValueError(f"Unsupported action: {act}")
+
+    if IS_WINDOWS:
+        local_app = Path(os.environ.get("LOCALAPPDATA") or (HOME / "AppData" / "Local"))
+        if act == "mute":
+            _windows_media_key(0xAD, 1)
+            return {"action": act, "label": "Đã chuyển tắt tiếng"}
+        if act == "vol_down":
+            _windows_media_key(0xAE, 5)
+            return {"action": act, "label": "Đã giảm âm"}
+        if act == "vol_up":
+            _windows_media_key(0xAF, 5)
+            return {"action": act, "label": "Đã tăng âm"}
+        if act == "open_antigravity":
+            _launch_windows_app(
+                ["Antigravity", "antigravity"],
+                [local_app / "Programs" / "Antigravity" / "Antigravity.exe"],
+            )
+            return {"action": act, "label": "Đã mở Antigravity"}
+        if act == "open_claude":
+            _launch_windows_app(
+                ["Claude", "claude"],
+                [local_app / "AnthropicClaude" / "claude.exe", local_app / "Programs" / "Claude" / "Claude.exe"],
+            )
+            return {"action": act, "label": "Đã mở Claude"}
+        if act == "sleep_display":
+            import ctypes
+
+            ctypes.windll.user32.SendMessageW(0xFFFF, 0x0112, 0xF170, 2)  # type: ignore[attr-defined]
+            return {"action": act, "label": "Đã tắt màn hình"}
+        raise ValueError(f"Unsupported action: {act}")
+
+    raise ValueError(f"Unsupported platform: {sys.platform}")
 
 _FILE_CACHE: dict[str, tuple[int, int, list[dict]]] = {}
 _DESKTOP_CACHE: tuple[int, int, dict | None] = (0, 0, None)
@@ -70,24 +452,79 @@ _WAKE_STATE: dict[str, object] = {
 
 
 def get_mac_idle_seconds() -> float | None:
-    """Return seconds since last macOS keyboard/mouse input (no Accessibility permission needed)."""
+    """Return seconds since last keyboard/mouse input (macOS, Linux, Windows)."""
     try:
-        out = subprocess.check_output(
-            ["/usr/sbin/ioreg", "-c", "IOHIDSystem"],
-            stderr=subprocess.DEVNULL,
-            timeout=1.5,
-            text=True,
-        )
-        m = _HID_RE.search(out)
-        if m:
-            return int(m.group(1)) / 1_000_000_000.0
+        if IS_MAC:
+            out = subprocess.check_output(
+                ["/usr/sbin/ioreg", "-c", "IOHIDSystem"],
+                stderr=subprocess.DEVNULL,
+                timeout=1.5,
+                text=True,
+            )
+            m = _HID_RE.search(out)
+            if m:
+                return int(m.group(1)) / 1_000_000_000.0
+            return None
+        if IS_WINDOWS:
+            import ctypes
+
+            class LASTINPUTINFO(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+            lii = LASTINPUTINFO()
+            lii.cbSize = ctypes.sizeof(LASTINPUTINFO)
+            if ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):  # type: ignore[attr-defined]
+                tick = ctypes.windll.kernel32.GetTickCount()  # type: ignore[attr-defined]
+                elapsed_ms = (tick - lii.dwTime) & 0xFFFFFFFF
+                return elapsed_ms / 1000.0
+            return None
+        if IS_LINUX:
+            if shutil.which("xprintidle"):
+                out = subprocess.check_output(
+                    ["xprintidle"],
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                    text=True,
+                ).strip()
+                if out.isdigit():
+                    return int(out) / 1000.0
+            if shutil.which("gdbus"):
+                out = subprocess.check_output(
+                    [
+                        "gdbus", "call", "--session",
+                        "--dest", "org.gnome.Mutter.IdleMonitor",
+                        "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
+                        "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime",
+                    ],
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                    text=True,
+                )
+                m = re.search(r"uint64\s+(\d+)", out)
+                if m:
+                    return int(m.group(1)) / 1000.0
+            if shutil.which("qdbus"):
+                out = subprocess.check_output(
+                    ["qdbus", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver.GetSessionIdleTime"],
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                    text=True,
+                ).strip()
+                if out.isdigit():
+                    return int(out) / 1000.0
     except Exception:
         pass
     return None
 
 
 def find_adb() -> str | None:
-    for candidate in ("/opt/homebrew/bin/adb", "/usr/local/bin/adb", shutil.which("adb")):
+    candidates: list[str | None] = [shutil.which("adb")]
+    if IS_MAC:
+        candidates.extend(["/opt/homebrew/bin/adb", "/usr/local/bin/adb"])
+    elif IS_WINDOWS:
+        local_app = os.environ.get("LOCALAPPDATA") or str(HOME / "AppData" / "Local")
+        candidates.append(str(Path(local_app) / "Android" / "Sdk" / "platform-tools" / "adb.exe"))
+    for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return None
@@ -279,6 +716,609 @@ def activity_wake_loop(port: int) -> None:
         was_active = is_active
 
 
+def detect_lan_ip() -> str:
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.2)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    if IS_MAC:
+        for iface in ("en0", "en1"):
+            try:
+                ip = subprocess.check_output(
+                    ["ipconfig", "getifaddr", iface],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.0,
+                ).strip()
+                if ip:
+                    return ip
+            except Exception:
+                continue
+    return "127.0.0.1"
+
+
+def _normalize_mac(mac_str: str) -> str:
+    parts = [p.strip().lower() for p in re.split(r"[:\-]", (mac_str or "").strip()) if p.strip()]
+    if len(parts) != 6:
+        return ""
+    try:
+        return ":".join(f"{int(p, 16):02x}" for p in parts)
+    except ValueError:
+        return ""
+
+
+def _parse_arp_output(out: str, target_mac: str) -> str | None:
+    norm_target = _normalize_mac(target_mac)
+    if not norm_target:
+        return None
+    for line in (out or "").splitlines():
+        m = re.search(r"\((\d+\.\d+\.\d+\.\d+)\)\s+at\s+([0-9a-fA-F:]+)", line)
+        if not m:
+            m = re.search(r"^(\d+\.\d+\.\d+\.\d+)\s+.*\blladdr\s+([0-9a-fA-F:]+)", line.strip())
+        if not m:
+            m = re.search(r"(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5})\b", line)
+        if not m:
+            continue
+        ip, mac = m.group(1), m.group(2)
+        if _normalize_mac(mac) == norm_target:
+            return ip
+    return None
+
+
+def _discover_ip_from_arp(target_mac: str) -> str | None:
+    if not _normalize_mac(target_mac):
+        return None
+    cmds: list[list[str]] = []
+    if IS_MAC:
+        cmds.append(["/usr/sbin/arp", "-an"])
+    elif IS_LINUX:
+        if shutil.which("ip"):
+            cmds.append(["ip", "neigh", "show"])
+        if shutil.which("arp"):
+            cmds.append(["arp", "-an"])
+    elif IS_WINDOWS:
+        cmds.append(["arp", "-a"])
+    for cmd in cmds:
+        try:
+            out = subprocess.check_output(
+                cmd,
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=2.0,
+            )
+            ip = _parse_arp_output(out, target_mac)
+            if ip:
+                return ip
+        except Exception:
+            continue
+    return None
+
+
+def _wallpanel_cmd(ip: str, port: int, payload: dict) -> bool:
+    if not ip:
+        return False
+    url = f"http://{ip}:{port}/api/command"
+    body = json.dumps(payload).encode("utf-8")
+    try:
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+def _wallpanel_state(ip: str, port: int) -> dict | None:
+    if not ip:
+        return None
+    url = f"http://{ip}:{port}/api/state"
+    try:
+        with urllib.request.urlopen(url, timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return None
+
+
+def _wallpanel_set_screen(ip: str, port: int, wake: bool, bright_awake: int) -> bool:
+    if wake:
+        ok_w = _wallpanel_cmd(ip, port, {"wake": True, "wakeTime": 90})
+        ok_b = _wallpanel_cmd(ip, port, {"brightness": bright_awake})
+        return ok_w or ok_b
+    ok_w = _wallpanel_cmd(ip, port, {"wake": False})
+    ok_b = _wallpanel_cmd(ip, port, {"brightness": 1})
+    return ok_w or ok_b
+
+
+def _is_night_window(now_dt: datetime, start_hhmm: str, end_hhmm: str) -> bool:
+    try:
+        sh, sm = (int(x) for x in str(start_hhmm).strip().split(":", 1))
+        eh, em = (int(x) for x in str(end_hhmm).strip().split(":", 1))
+    except Exception:
+        return False
+    cur = now_dt.hour * 60 + now_dt.minute
+    start = sh * 60 + sm
+    end = eh * 60 + em
+    if start == end:
+        return False
+    if start < end:
+        return start <= cur < end
+    return cur >= start or cur < end
+
+
+def _wmo_info(code: int, is_day: bool) -> tuple[str, str]:
+    if code == 0:
+        return ("Trời quang", "clear_day" if is_day else "clear_night")
+    if code == 1:
+        return ("Ít mây", "partly_day" if is_day else "partly_night")
+    if code == 2:
+        return ("Mây rải rác", "partly_day" if is_day else "partly_night")
+    if code == 3:
+        return ("Nhiều mây", "cloudy")
+    if code in (45, 48):
+        return ("Sương mù", "fog")
+    if code in (51, 53, 55, 56, 57):
+        return ("Mưa phùn", "drizzle")
+    if code in (61, 80):
+        return ("Mưa nhẹ", "rain")
+    if code in (63, 81):
+        return ("Mưa vừa", "rain")
+    if code in (65, 66, 67, 82):
+        return ("Mưa to", "heavy_rain")
+    if code in (71, 73, 75, 77, 85, 86):
+        return ("Tuyết rơi", "cloudy")
+    if code in (95, 96, 99):
+        return ("Mưa dông", "storm")
+    return ("Có mây", "cloudy")
+
+
+def _pretty_city_name(name: str) -> str:
+    raw = str(name or "").strip()
+    if not raw:
+        return "TP. Hồ Chí Minh"
+    low = raw.lower()
+    mapping = {
+        "ho chi minh city": "TP. Hồ Chí Minh",
+        "ho chi minh": "TP. Hồ Chí Minh",
+        "thành phố hồ chí minh": "TP. Hồ Chí Minh",
+        "tp. hồ chí minh": "TP. Hồ Chí Minh",
+        "tphcm": "TP. Hồ Chí Minh",
+        "saigon": "TP. Hồ Chí Minh",
+        "hanoi": "Hà Nội",
+        "ha noi": "Hà Nội",
+        "da nang": "Đà Nẵng",
+        "danang": "Đà Nẵng",
+        "haiphong": "Hải Phòng",
+        "hai phong": "Hải Phòng",
+        "can tho": "Cần Thơ",
+    }
+    return mapping.get(low, raw)
+
+
+def _http_get_json(url: str, timeout: float = 5.0) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": "android-desk-hub/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _resolve_weather_location(city_query: str) -> tuple[float, float, str, str]:
+    cq = str(city_query or "").strip()
+    if cq:
+        try:
+            url = (
+                "https://geocoding-api.open-meteo.com/v1/search?name="
+                + quote(cq)
+                + "&count=1&language=vi&format=json"
+            )
+            data = _http_get_json(url, timeout=5.0)
+            results = data.get("results") if isinstance(data, dict) else None
+            if isinstance(results, list) and results:
+                r = results[0]
+                return (
+                    float(r["latitude"]),
+                    float(r["longitude"]),
+                    _pretty_city_name(r.get("name") or cq),
+                    str(r.get("country_code") or ""),
+                )
+        except Exception:
+            pass
+
+    try:
+        geo = _http_get_json("https://get.geojs.io/v1/ip/geo.json", timeout=4.0)
+        if isinstance(geo, dict) and geo.get("latitude") and geo.get("longitude"):
+            return (
+                float(geo["latitude"]),
+                float(geo["longitude"]),
+                _pretty_city_name(geo.get("city") or geo.get("region") or ""),
+                str(geo.get("country_code") or ""),
+            )
+    except Exception:
+        pass
+
+    try:
+        geo = _http_get_json("https://ipwho.is/", timeout=4.0)
+        if isinstance(geo, dict) and geo.get("success", True) and geo.get("latitude") is not None and geo.get("longitude") is not None:
+            return (
+                float(geo["latitude"]),
+                float(geo["longitude"]),
+                _pretty_city_name(geo.get("city") or geo.get("region") or ""),
+                str(geo.get("country_code") or ""),
+            )
+    except Exception:
+        pass
+
+    return (10.8231, 106.6297, "TP. Hồ Chí Minh", "VN")
+
+
+def _aqi_info(us_aqi: float) -> tuple[str, str]:
+    v = float(us_aqi)
+    if v <= 50:
+        return ("Tốt", "ok")
+    if v <= 100:
+        return ("Trung bình", "warn")
+    if v <= 150:
+        return ("Kém", "danger")
+    if v <= 200:
+        return ("Xấu", "danger")
+    return ("Rất xấu", "danger")
+
+
+def _fetch_weather_sync(city_query: str) -> dict:
+    lat, lon, city_name, country_code = _resolve_weather_location(city_query)
+    url = (
+        f"https://api.open-meteo.com/v1/forecast?latitude={lat:.4f}&longitude={lon:.4f}"
+        "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m"
+        "&hourly=temperature_2m,precipitation_probability,weather_code,uv_index,is_day"
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max"
+        "&timezone=auto&forecast_days=2"
+    )
+    data = _http_get_json(url, timeout=6.0)
+    cur = data.get("current") or {}
+    hr = data.get("hourly") or {}
+    dy = data.get("daily") or {}
+
+    hr_times = hr.get("time") or []
+    hr_temps = hr.get("temperature_2m") or []
+    hr_probs = hr.get("precipitation_probability") or []
+    hr_codes = hr.get("weather_code") or []
+    hr_uvs = hr.get("uv_index") or []
+    hr_days = hr.get("is_day") or []
+
+    cur_prefix = str(cur.get("time") or "")[:13]
+    cur_idx = 0
+    if cur_prefix and hr_times:
+        for i, t_str in enumerate(hr_times):
+            if str(t_str).startswith(cur_prefix):
+                cur_idx = i
+                break
+
+    def _at(arr: list, idx: int, default=0):
+        if 0 <= idx < len(arr) and arr[idx] is not None:
+            return arr[idx]
+        return default
+
+    is_day_now = bool(int(_at([cur.get("is_day")], 0, 1)))
+    wmo_now = int(cur.get("weather_code") or 0)
+    desc_now, icon_now = _wmo_info(wmo_now, is_day_now)
+    uv_now = float(_at(hr_uvs, cur_idx, 0.0) or 0.0)
+    rain_prob_now = int(round(float(_at(hr_probs, cur_idx, 0.0) or 0.0)))
+
+    hourly_items = []
+    for offset in (2, 4, 6, 8):
+        idx = min(cur_idx + offset, len(hr_times) - 1) if hr_times else -1
+        if idx < 0:
+            break
+        t_str = str(hr_times[idx])
+        hh = t_str[11:13] if len(t_str) >= 13 else "--"
+        h_is_day = bool(int(_at(hr_days, idx, 1)))
+        h_code = int(_at(hr_codes, idx, 0) or 0)
+        _, h_icon = _wmo_info(h_code, h_is_day)
+        hourly_items.append({
+            "hour": hh + "h",
+            "temp_c": int(round(float(_at(hr_temps, idx, 0.0)))),
+            "rain_prob": int(round(float(_at(hr_probs, idx, 0.0)))),
+            "icon": h_icon,
+        })
+
+    first_rain_hh = None
+    max_rain_12h = 0
+    for offset in range(1, 13):
+        idx = cur_idx + offset
+        if idx >= len(hr_times):
+            break
+        prob = int(round(float(_at(hr_probs, idx, 0.0))))
+        if prob > max_rain_12h:
+            max_rain_12h = prob
+        if first_rain_hh is None and prob >= 40:
+            t_str = str(hr_times[idx])
+            first_rain_hh = t_str[11:13] if len(t_str) >= 13 else "--"
+
+    if first_rain_hh is not None:
+        advice = {"level": "rain", "text": f"Có thể mưa lúc {first_rain_hh}:00 (cao nhất {max_rain_12h}%)"}
+    elif uv_now >= 8.0:
+        advice = {"level": "uv", "text": f"UV cao ({uv_now:.0f}) — nên che nắng"}
+    else:
+        advice = {"level": "ok", "text": "Trời khô ráo trong 12 giờ tới"}
+
+    dy_max = dy.get("temperature_2m_max") or []
+    dy_min = dy.get("temperature_2m_min") or []
+    today_high = int(round(float(_at(dy_max, 0, cur.get("temperature_2m") or 0))))
+    today_low = int(round(float(_at(dy_min, 0, cur.get("temperature_2m") or 0))))
+    air_quality = None
+    try:
+        aq_url = (
+            f"https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat:.4f}&longitude={lon:.4f}"
+            "&current=us_aqi,pm2_5,pm10&timezone=auto"
+        )
+        aq_data = _http_get_json(aq_url, timeout=5.0)
+        aq_cur = aq_data.get("current") if isinstance(aq_data, dict) else None
+        if isinstance(aq_cur, dict) and aq_cur.get("us_aqi") is not None:
+            us_aqi = float(aq_cur["us_aqi"])
+            pm2_5 = float(aq_cur.get("pm2_5") or 0.0)
+            pm10 = float(aq_cur.get("pm10") or 0.0)
+            aq_label, aq_level = _aqi_info(us_aqi)
+            air_quality = {
+                "us_aqi": int(round(us_aqi)),
+                "pm2_5": round(pm2_5, 1),
+                "pm10": round(pm10, 1),
+                "label": aq_label,
+                "level": aq_level,
+            }
+    except Exception:
+        air_quality = None
+    now_ts = time.time()
+
+    return {
+        "city": city_name,
+        "country": country_code,
+        "lat": round(lat, 4),
+        "lon": round(lon, 4),
+        "updated_hm": datetime.fromtimestamp(now_ts, tz=LOCAL_TZ).strftime("%H:%M"),
+        "updated_ts": now_ts,
+        "current": {
+            "temp_c": int(round(float(cur.get("temperature_2m") or 0))),
+            "feels_like_c": int(round(float(cur.get("apparent_temperature") or 0))),
+            "humidity": int(round(float(cur.get("relative_humidity_2m") or 0))),
+            "wind_kmh": int(round(float(cur.get("wind_speed_10m") or 0))),
+            "rain_prob": rain_prob_now,
+            "uv_index": round(uv_now, 1),
+            "desc": desc_now,
+            "icon": icon_now,
+            "is_day": is_day_now,
+            "today_high": today_high,
+            "today_low": today_low,
+        },
+        "air_quality": air_quality,
+        "advice": advice,
+        "hourly": hourly_items,
+        "error": None,
+    }
+
+
+def _trigger_weather_refresh(city_query: str, force: bool = False) -> None:
+    with _WEATHER_LOCK:
+        if _WEATHER_CACHE["fetching"]:
+            return
+        now_ts = time.time()
+        if (
+            not force
+            and _WEATHER_CACHE["data"] is not None
+            and _WEATHER_CACHE["city_key"] == city_query
+            and (now_ts - float(_WEATHER_CACHE["ts"] or 0.0)) < WEATHER_CACHE_SEC
+        ):
+            return
+        _WEATHER_CACHE["fetching"] = True
+
+    def _worker() -> None:
+        try:
+            payload = _fetch_weather_sync(city_query)
+            with _WEATHER_LOCK:
+                _WEATHER_CACHE["data"] = payload
+                _WEATHER_CACHE["city_key"] = city_query
+                _WEATHER_CACHE["ts"] = time.time()
+        except Exception:
+            pass
+        finally:
+            with _WEATHER_LOCK:
+                _WEATHER_CACHE["fetching"] = False
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def get_weather_cached() -> dict | None:
+    cfg = load_config()
+    city_key = str(cfg.get("weather_city") or "").strip()
+    now_ts = time.time()
+    need_refresh = False
+    with _WEATHER_LOCK:
+        data = _WEATHER_CACHE["data"]
+        if (
+            data is None
+            or _WEATHER_CACHE["city_key"] != city_key
+            or (now_ts - float(_WEATHER_CACHE["ts"] or 0.0)) >= WEATHER_CACHE_SEC
+        ):
+            need_refresh = True
+    if need_refresh:
+        _trigger_weather_refresh(city_key, force=False)
+    return data if isinstance(data, dict) else None
+
+
+def get_weather_payload(force: bool = False) -> dict:
+    cfg = load_config()
+    city_key = str(cfg.get("weather_city") or "").strip()
+    now_ts = time.time()
+    with _WEATHER_LOCK:
+        cached = _WEATHER_CACHE["data"]
+        cached_city = _WEATHER_CACHE["city_key"]
+        cached_ts = float(_WEATHER_CACHE["ts"] or 0.0)
+
+    is_fresh = isinstance(cached, dict) and cached_city == city_key and (now_ts - cached_ts) < WEATHER_CACHE_SEC
+    if is_fresh and not force:
+        return cached
+    if not force and isinstance(cached, dict) and cached_city == city_key:
+        _trigger_weather_refresh(city_key, force=False)
+        return cached
+
+    try:
+        payload = _fetch_weather_sync(city_key)
+        with _WEATHER_LOCK:
+            _WEATHER_CACHE["data"] = payload
+            _WEATHER_CACHE["city_key"] = city_key
+            _WEATHER_CACHE["ts"] = time.time()
+        return payload
+    except Exception as exc:
+        if isinstance(cached, dict):
+            res = dict(cached)
+            res["error"] = str(exc)
+            return res
+        return {
+            "city": _pretty_city_name(city_key) if city_key else "Thời tiết",
+            "country": "",
+            "updated_hm": "--:--",
+            "updated_ts": 0,
+            "current": None,
+            "advice": {"level": "ok", "text": "Không tải được dữ liệu thời tiết"},
+            "hourly": [],
+            "error": str(exc),
+        }
+
+
+def wallpanel_sync_loop(port: int) -> None:
+    """Sync Android WallPanel screen wake/sleep, StandBy clock mode, brightness, and URL with Mac activity."""
+    cfg_init = load_config()
+    state = "awake"
+    active_ip = str(cfg_init.get("wallpanel_ip") or "").strip()
+    last_wake_ts = 0.0
+    last_bright_sent = -1
+    last_url_check_ts = 0.0
+    last_url_push_ts = 0.0
+
+    while True:
+        try:
+            cfg = load_config()
+            idle = get_mac_idle_seconds()
+            if idle is not None:
+                now = time.time()
+                now_dt = datetime.now(LOCAL_TZ)
+                wp_port = int(cfg.get("wallpanel_port", 2971))
+                wp_mac = str(cfg.get("wallpanel_mac") or "").strip()
+                bright_awake = int(cfg.get("wallpanel_bright_awake", 220))
+                bright_standby = int(cfg.get("wallpanel_bright_standby", 170))
+                sleep_after = int(cfg.get("wallpanel_idle_sleep_sec", 90))
+                mode = str(cfg.get("wallpanel_mode") or "standby")
+                if mode not in ("standby", "always_ai", "always_clock", "sleep"):
+                    mode = "standby"
+                night_sleep = bool(cfg.get("wallpanel_night_sleep", True))
+                in_night = _is_night_window(
+                    now_dt,
+                    str(cfg.get("wallpanel_night_start") or "23:00"),
+                    str(cfg.get("wallpanel_night_end") or "07:00"),
+                )
+                cfg_ip = str(cfg.get("wallpanel_ip") or "").strip()
+                if cfg_ip and cfg_ip != active_ip:
+                    active_ip = cfg_ip
+
+                if (mode == "sleep" and idle >= sleep_after) or (night_sleep and in_night and idle >= sleep_after):
+                    should_sleep = True
+                    desired_state = "asleep"
+                    view_mode = "clock"
+                    target_bright = 1
+                else:
+                    should_sleep = False
+                    if mode == "always_ai":
+                        desired_state = "awake"
+                        view_mode = "ai"
+                        target_bright = bright_awake
+                    elif mode == "always_clock":
+                        desired_state = "standby"
+                        view_mode = "clock"
+                        target_bright = bright_awake if idle < sleep_after else bright_standby
+                    else:
+                        if idle < sleep_after:
+                            desired_state = "awake"
+                            view_mode = "ai"
+                            target_bright = bright_awake
+                        else:
+                            desired_state = "standby"
+                            view_mode = "clock"
+                            target_bright = bright_standby
+
+                if not active_ip and not wp_mac:
+                    state = desired_state
+                elif should_sleep:
+                    if state != "asleep":
+                        state = "asleep"
+                        last_bright_sent = 1
+                        _wallpanel_set_screen(active_ip, wp_port, False, bright_awake)
+                else:
+                    wp_st = None
+                    if (now - last_url_check_ts) >= 15.0 or last_wake_ts == 0.0:
+                        last_url_check_ts = now
+                        wp_st = _wallpanel_state(active_ip, wp_port)
+                        if wp_st is None and wp_mac:
+                            discovered = _discover_ip_from_arp(wp_mac)
+                            if discovered and discovered != active_ip:
+                                active_ip = discovered
+                                save_config({"wallpanel_ip": active_ip})
+                                wp_st = _wallpanel_state(active_ip, wp_port)
+
+                    if isinstance(wp_st, dict):
+                        lan_ip = detect_lan_ip()
+                        if lan_ip and not lan_ip.startswith("127."):
+                            target_url = f"http://{lan_ip}:{port}"
+                            cur_url = str(wp_st.get("currentUrl") or "").strip()
+                            if cur_url.rstrip("/") != target_url.rstrip("/") and (now - last_url_push_ts) >= 15.0:
+                                if _wallpanel_cmd(active_ip, wp_port, {"url": target_url}):
+                                    last_url_push_ts = now
+
+                    need_wake = (
+                        (state == "asleep")
+                        or (state != desired_state)
+                        or (last_bright_sent != target_bright)
+                        or (last_wake_ts == 0.0)
+                        or ((now - last_wake_ts) >= 20.0)
+                        or (isinstance(wp_st, dict) and wp_st.get("screenOn") is False)
+                    )
+                    if not need_wake and wp_st is None and (now - last_wake_ts) >= 5.0:
+                        st_chk = _wallpanel_state(active_ip, wp_port)
+                        if isinstance(st_chk, dict) and st_chk.get("screenOn") is False:
+                            need_wake = True
+
+                    if need_wake:
+                        state = desired_state
+                        if _wallpanel_set_screen(active_ip, wp_port, True, target_bright):
+                            last_wake_ts = now
+                            last_bright_sent = target_bright
+
+                _WAKE_STATE["wallpanel"] = {
+                    "ip": active_ip,
+                    "port": wp_port,
+                    "state": state,
+                    "mode": mode,
+                    "view_mode": view_mode,
+                    "sleep_after_sec": sleep_after,
+                    "night_sleep": night_sleep,
+                    "bright_awake": bright_awake,
+                    "bright_standby": bright_standby,
+                    "last_wake_ts": last_wake_ts,
+                }
+        except Exception:
+            pass
+        time.sleep(2.0)
+
+
 def load_config() -> dict:
     with _CONFIG_LOCK:
         cfg = dict(DEFAULT_CONFIG)
@@ -322,6 +1362,42 @@ def save_config(updates: dict) -> dict:
                 if s and ":" in s and s not in seen:
                     seen.append(s)
             cfg["wireless_adb_targets"] = seen[:5]
+
+        if "wallpanel_ip" in updates:
+            cfg["wallpanel_ip"] = str(updates["wallpanel_ip"] or "").strip()
+        if "wallpanel_mac" in updates:
+            cfg["wallpanel_mac"] = str(updates["wallpanel_mac"] or "").strip()
+        if "wallpanel_port" in updates:
+            try:
+                cfg["wallpanel_port"] = max(1024, min(65535, int(updates["wallpanel_port"])))
+            except (TypeError, ValueError):
+                pass
+        if "wallpanel_bright_awake" in updates:
+            try:
+                cfg["wallpanel_bright_awake"] = max(20, min(255, int(updates["wallpanel_bright_awake"])))
+            except (TypeError, ValueError):
+                pass
+        if "wallpanel_bright_standby" in updates:
+            try:
+                cfg["wallpanel_bright_standby"] = max(20, min(255, int(updates["wallpanel_bright_standby"])))
+            except (TypeError, ValueError):
+                pass
+        if "wallpanel_idle_sleep_sec" in updates:
+            try:
+                cfg["wallpanel_idle_sleep_sec"] = max(15, min(3600, int(updates["wallpanel_idle_sleep_sec"])))
+            except (TypeError, ValueError):
+                pass
+        if "wallpanel_mode" in updates and str(updates["wallpanel_mode"]) in ("standby", "always_ai", "always_clock", "sleep"):
+            cfg["wallpanel_mode"] = str(updates["wallpanel_mode"])
+        if "wallpanel_night_sleep" in updates:
+            val = updates["wallpanel_night_sleep"]
+            cfg["wallpanel_night_sleep"] = (val.strip().lower() in ("1", "true", "yes", "on")) if isinstance(val, str) else bool(val)
+        if "wallpanel_night_start" in updates and re.match(r"^\d{1,2}:\d{2}$", str(updates["wallpanel_night_start"]).strip()):
+            cfg["wallpanel_night_start"] = str(updates["wallpanel_night_start"]).strip()
+        if "wallpanel_night_end" in updates and re.match(r"^\d{1,2}:\d{2}$", str(updates["wallpanel_night_end"]).strip()):
+            cfg["wallpanel_night_end"] = str(updates["wallpanel_night_end"]).strip()
+        if "weather_city" in updates:
+            cfg["weather_city"] = str(updates["weather_city"] or "").strip()[:80]
 
         CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
         return cfg
@@ -709,6 +1785,8 @@ def build_metrics() -> dict:
         "burn_rate_tpm": claude_q["burn_rate_tpm"] + agy_q["burn_rate_tpm"],
         "claude": claude_q,
         "antigravity": agy_q,
+        "weather": get_weather_cached(),
+        "phone_battery": get_phone_battery_snapshot(),
         "wake": dict(_WAKE_STATE),
         "config": cfg,
         "presets": PLAN_PRESETS,
@@ -737,7 +1815,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/metrics":
+            client_ip = self.client_address[0] if self.client_address else ""
+            ua = (self.headers.get("User-Agent") or "").lower()
+            if (
+                client_ip
+                and client_ip not in ("127.0.0.1", "::1")
+                and "android" in ua
+                and not str(load_config().get("wallpanel_ip") or "").strip()
+                and client_ip != detect_lan_ip()
+            ):
+                save_config({"wallpanel_ip": client_ip})
             payload = json.dumps(build_metrics(), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            self._send(200, payload, "application/json; charset=utf-8")
+            return
+
+        if parsed.path == "/api/weather":
+            qs = parse_qs(parsed.query)
+            force = str((qs.get("force") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+            payload = json.dumps(get_weather_payload(force=force), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             self._send(200, payload, "application/json; charset=utf-8")
             return
 
@@ -749,12 +1844,46 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path in ("/api/mac-action", "/api/host-action"):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(min(length, 2048))
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                res = run_mac_action(body.get("action") if isinstance(body, dict) else "")
+                payload = json.dumps({"ok": True, **res}, ensure_ascii=False).encode("utf-8")
+                self._send(200, payload, "application/json; charset=utf-8")
+            except Exception as exc:
+                self._send(400, json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+            return
+
+        if parsed.path == "/api/phone-battery":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(min(length, 2048))
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+                ua = (self.headers.get("User-Agent") or "").lower()
+                if "android" in ua and isinstance(body, dict) and body.get("level") is not None:
+                    snap = record_phone_battery(body.get("level"), body.get("charging", False))
+                else:
+                    snap = get_phone_battery_snapshot()
+                payload = json.dumps({"ok": True, "phone_battery": snap}).encode("utf-8")
+                self._send(200, payload, "application/json")
+            except Exception as exc:
+                self._send(400, json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"), "application/json")
+            return
+
         if parsed.path == "/api/config":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(min(length, 8192))
                 body = json.loads(raw.decode("utf-8")) if raw else {}
+                old_city = str(load_config().get("weather_city") or "")
                 cfg = save_config(body if isinstance(body, dict) else {})
+                if str(cfg.get("weather_city") or "") != old_city:
+                    with _WEATHER_LOCK:
+                        _WEATHER_CACHE["ts"] = 0.0
+                        _WEATHER_CACHE["city_key"] = None
+                    _trigger_weather_refresh(str(cfg.get("weather_city") or ""), force=True)
                 payload = json.dumps({"ok": True, "config": cfg}).encode("utf-8")
                 self._send(200, payload, "application/json")
             except Exception as exc:
@@ -770,8 +1899,11 @@ def main() -> None:
     if _WAKE_STATE["enabled"]:
         t = threading.Thread(target=activity_wake_loop, args=(port,), daemon=True)
         t.start()
+        tw = threading.Thread(target=wallpanel_sync_loop, args=(port,), daemon=True)
+        tw.start()
+    threading.Thread(target=lambda: get_weather_payload(force=True), daemon=True).start()
     server = ThreadingHTTPServer((host, port), DashboardHandler)
-    print(f"AI Quota Monitor running at http://{host}:{port} (auto-wake={_WAKE_STATE['enabled']})", flush=True)
+    print(f"Android Desk Hub running at http://{host}:{port} (auto-wake={_WAKE_STATE['enabled']})", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

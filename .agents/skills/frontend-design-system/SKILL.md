@@ -9,7 +9,7 @@ description: >-
 
 # Frontend Design System & Visual QA Skill
 
-Use this skill **before and after** every frontend creation or modification in `ai-token-dashboard`.
+Use this skill **before and after** every frontend creation or modification in `android-desk-hub`.
 
 ## Mandatory Workflow
 
@@ -26,7 +26,7 @@ Before editing any `.html`, `.css`, or UI template:
 - Ensure concentric border radii (`--r-lg` outer card containing `--r-md` inner wells separated by `--sp-3`/`--sp-4`).
 - Support all 3 Material Design 3 window classes:
   - `Compact` (`< 600px` portrait mobile)
-  - `Medium Landscape` (`600px–839px` & `height ≤ 450px` — vivo V2134 desk cockpit)
+  - `Medium Landscape` (`600px–839px` & `height ≤ 450px` — Android desk cockpit)
   - `Expanded / Desktop` (`≥ 840px`)
 
 ### 3. Static Token Audit & Real Render Screenshot Verification
@@ -36,7 +36,7 @@ After saving frontend changes, run the verification script:
 ```
 This script:
 1. Audits `index.html` for forbidden patterns (`backdrop-filter`, external CDN links, inline hardcoded hex colors outside `:root`).
-2. Reloads `http://127.0.0.1:8787` on the connected Android monitor (`vivo V2134`) via ADB (if connected) and captures a fresh screenshot to `/tmp/ai_dashboard_qa.png` (or a specified path).
+2. Reloads `http://127.0.0.1:8787` on the connected Android monitor via ADB (if connected) and captures a fresh screenshot to `/tmp/ai_dashboard_qa.png` (or a specified path).
 
 ### 4. Inspect Screenshot & Auto-Fix Loop
 Open the captured screenshot with `read_file` (`MediaResolution: high`) and grade against all 5 `DESIGN.md` Visual QA gates:

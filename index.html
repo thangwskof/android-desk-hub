@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#05070B">
-<title>AI Quota Monitor</title>
+<title>Android Desk Hub</title>
 <style>
 :root{
   /* Carbon 2px-64px Spacing Scale */
@@ -65,13 +65,25 @@
   --fs-sm:11px;
   --fs-body:12px;
   --fs-title:14px;
-  --fs-hero:clamp(22px,3.8vw,28px);
+  --fs-hero:24px;
+  --fs-clock:64px;
+  --fs-clock-sec:20px;
+  --fs-date:14px;
+  --fs-wtemp:40px;
 
   /* Component Geometry */
   --dock-height:28px;
   --header-height:28px;
-  --gauge-size:clamp(100px,40vh,136px);
+  --gauge-size:112px;
   --safe-top-offset:var(--sp-6);
+}
+@supports (width: clamp(1px, 2px, 3px)){
+  :root{
+    --fs-hero:clamp(22px,3.8vw,28px);
+    --gauge-size:clamp(100px,40vh,136px);
+    --fs-clock:clamp(52px,10.5vw,92px);
+    --fs-wtemp:clamp(36px,6.2vw,56px);
+  }
 }
 
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -92,12 +104,13 @@ html,body{
 /* Single-Screen Cockpit Container */
 .app{
   position:fixed;
-  inset:0;
+  top:0;right:0;bottom:0;left:0;
   width:100%;
   height:100%;
   padding:var(--safe-top-offset) var(--sp-4) var(--sp-4);
   display:grid;
   grid-template-rows:minmax(0,1fr) var(--dock-height);
+  grid-gap:var(--sp-3);
   gap:var(--sp-3);
 }
 
@@ -105,6 +118,7 @@ html,body{
 .grid{
   display:grid;
   grid-template-columns:1fr 1fr;
+  grid-gap:var(--sp-4);
   gap:var(--sp-4);
   min-height:0;
 }
@@ -118,6 +132,7 @@ html,body{
   padding:var(--sp-4);
   display:grid;
   grid-template-rows:var(--header-height) minmax(0,1fr);
+  grid-gap:var(--sp-3);
   gap:var(--sp-3);
   min-height:0;
   overflow:hidden;
@@ -125,18 +140,438 @@ html,body{
 .pcard.claude{background-image:var(--bg-claude-glow)}
 .pcard.agy{background-image:var(--bg-agy-glow)}
 
+/* StandBy Desk Clock + Weather View */
+.standby-grid{
+  display:none;
+  grid-template-columns:1.15fr 1fr;
+  grid-gap:var(--sp-4);
+  gap:var(--sp-4);
+  min-height:0;
+}
+.app.mode-clock .grid{display:none}
+.app.mode-clock .standby-grid{display:grid}
+
+/* Screen 3: Pomodoro + Mac Stream Deck */
+.deck-grid{
+  display:none;
+  grid-template-columns:1fr 1fr;
+  grid-gap:var(--sp-4);
+  gap:var(--sp-4);
+  min-height:0;
+}
+.app.mode-deck .grid,.app.mode-deck .standby-grid{display:none}
+.app.mode-deck .deck-grid{display:grid}
+
+.pomo-body{
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  min-height:0;
+}
+.pomo-well{
+  flex:1;
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-md);
+  padding:var(--sp-3);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:0;
+}
+.pomo-ctrls{
+  margin-top:var(--sp-3);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+}
+.pomo-group{
+  display:flex;
+  align-items:center;
+}
+.pomo-group > * + *{margin-left:var(--sp-2)}
+.pomo-btn{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-subtle);
+  color:var(--fg-secondary);
+  padding:var(--sp-2) var(--sp-3);
+  border-radius:var(--r-sm);
+  font-size:var(--fs-xs);
+  font-weight:800;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.pomo-btn.primary{
+  background:var(--accent-agy-soft);
+  border-color:var(--accent-agy);
+  color:var(--accent-agy);
+}
+.pomo-btn.on{
+  background:var(--state-ok-soft);
+  border-color:var(--state-ok);
+  color:var(--state-ok);
+}
+
+.deck-pad{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-rows:1fr 1fr;
+  grid-gap:var(--sp-3);
+  gap:var(--sp-3);
+  min-height:0;
+}
+.dpad{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-md);
+  color:var(--fg-primary);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  padding:var(--sp-3);
+  cursor:pointer;
+  min-width:0;
+  min-height:0;
+}
+.dpad:active,.dpad.busy{
+  background:var(--bg-surface-3);
+  border-color:var(--accent-claude);
+}
+.dpad-ic{
+  width:var(--sp-7);
+  height:var(--sp-7);
+  border-radius:var(--r-sm);
+  background:var(--accent-claude-soft);
+  color:var(--accent-claude);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  margin-bottom:var(--sp-2);
+  flex-shrink:0;
+}
+.dpad-ic.agy{
+  background:var(--accent-agy-soft);
+  color:var(--accent-agy);
+}
+.dpad-ic svg{width:16px;height:16px;display:block}
+.dpad-lbl{
+  font-size:var(--fs-xs);
+  font-weight:700;
+  color:var(--fg-secondary);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  max-width:100%;
+}
+.cfg-btn.vtab.on{
+  background:var(--accent-agy-soft);
+  border-color:var(--accent-agy);
+  color:var(--accent-agy);
+}
+.dock-date-sep,.dock-today{display:none}
+
+.clock-body{
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  min-height:0;
+}
+.clock-well{
+  flex:1;
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-md);
+  padding:var(--sp-4);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  min-height:0;
+}
+.sb-time-row{
+  display:flex;
+  align-items:baseline;
+  justify-content:center;
+}
+.sb-time{
+  font-size:var(--fs-clock);
+  font-weight:800;
+  line-height:1;
+  letter-spacing:-2px;
+  color:var(--fg-primary);
+}
+.sb-sec{
+  font-size:var(--fs-clock-sec);
+  font-weight:700;
+  color:var(--accent-agy);
+  margin-left:var(--sp-2);
+}
+.sb-date{
+  margin-top:var(--sp-3);
+  font-size:var(--fs-date);
+  font-weight:700;
+  color:var(--fg-secondary);
+  letter-spacing:0.3px;
+}
+.sb-lunar{
+  margin-top:var(--sp-2);
+  font-size:var(--fs-body);
+  font-weight:700;
+  color:var(--accent-claude);
+  letter-spacing:0.3px;
+}
+.sb-ai-row{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  grid-gap:var(--sp-3);
+  gap:var(--sp-3);
+  margin-top:var(--sp-3);
+  cursor:pointer;
+}
+.sb-mini{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-sm);
+  padding:var(--sp-2) var(--sp-3);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-size:var(--fs-xs);
+  color:var(--fg-muted);
+}
+.sb-mini b{
+  font-size:var(--fs-body);
+  font-weight:800;
+}
+.sb-mini.c b{color:var(--accent-claude)}
+.sb-mini.a b{color:var(--accent-agy)}
+
+.w-body{
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  min-height:0;
+}
+.w-hero{
+  display:flex;
+  align-items:center;
+  min-width:0;
+}
+.w-icon{
+  width:var(--sp-9);
+  height:var(--sp-9);
+  margin-right:var(--sp-3);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-shrink:0;
+}
+.w-temp{
+  font-size:var(--fs-wtemp);
+  font-weight:800;
+  line-height:1;
+  letter-spacing:-1px;
+  color:var(--fg-primary);
+  margin-right:var(--sp-3);
+}
+.w-hero-meta{min-width:0}
+.w-desc{
+  font-size:var(--fs-title);
+  font-weight:700;
+  color:var(--fg-primary);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.w-feels{
+  margin-top:var(--sp-1);
+  font-size:var(--fs-sm);
+  color:var(--fg-muted);
+  white-space:nowrap;
+}
+.w-status-row{
+  margin-top:var(--sp-2);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-width:0;
+}
+.w-advice{
+  flex:1;
+  min-width:0;
+  margin-right:var(--sp-2);
+  padding:var(--sp-2) var(--sp-3);
+  border-radius:var(--r-sm);
+  font-size:var(--fs-xs);
+  font-weight:700;
+  background:var(--state-ok-soft);
+  color:var(--state-ok);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.w-aqi{
+  padding:var(--sp-2) var(--sp-3);
+  border-radius:var(--r-sm);
+  font-size:var(--fs-xs);
+  font-weight:800;
+  white-space:nowrap;
+  flex-shrink:0;
+  background:var(--state-ok-soft);
+  color:var(--state-ok);
+}
+.w-aqi.warn{
+  background:var(--state-warn-soft);
+  color:var(--state-warn);
+}
+.w-aqi.danger{
+  background:var(--state-danger-soft);
+  color:var(--state-danger);
+}
+.w-advice.rain{
+  background:var(--accent-agy-soft);
+  color:var(--accent-agy);
+}
+.w-advice.uv{
+  background:var(--state-warn-soft);
+  color:var(--state-warn);
+}
+.w-hourly{
+  margin-top:var(--sp-2);
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-gap:var(--sp-2);
+  gap:var(--sp-2);
+}
+.w-slot{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-sm);
+  padding:var(--sp-2);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+.w-slot-h{
+  font-size:var(--fs-xs);
+  color:var(--fg-muted);
+}
+.w-slot-ic{
+  height:var(--sp-6);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  margin-top:var(--sp-1);
+  margin-bottom:var(--sp-1);
+}
+.w-slot-t{
+  font-size:var(--fs-body);
+  font-weight:700;
+  color:var(--fg-primary);
+}
+.w-slot-r{
+  font-size:var(--fs-xs);
+  color:var(--fg-muted);
+}
+.w-slot-r.wet{
+  color:var(--accent-agy);
+  font-weight:700;
+}
+.w-meta{
+  margin-top:var(--sp-2);
+  font-size:var(--fs-xs);
+  font-weight:600;
+  color:var(--fg-muted);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.w-head-right{
+  display:flex;
+  align-items:center;
+  flex-shrink:0;
+}
+.w-head-right > * + *{margin-left:var(--sp-2)}
+.w-ref{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  color:var(--fg-secondary);
+  width:var(--sp-6);
+  height:var(--sp-6);
+  border-radius:var(--r-sm);
+  font-size:var(--fs-body);
+  font-weight:700;
+  cursor:pointer;
+}
+.dock-weather{
+  color:var(--accent-agy);
+  font-weight:700;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.msec-full{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-md);
+  padding:var(--sp-4);
+  margin-bottom:var(--sp-4);
+}
+.msec-full h4{
+  font-size:var(--fs-body);
+  font-weight:800;
+  color:var(--fg-primary);
+  margin-bottom:var(--sp-3);
+}
+.city-row{
+  display:flex;
+  align-items:center;
+  margin-top:var(--sp-3);
+}
+.city-input{
+  flex:1;
+  min-width:0;
+  background:var(--bg-surface-3);
+  border:var(--stroke-hairline) solid var(--border-subtle);
+  color:var(--fg-primary);
+  padding:var(--sp-2) var(--sp-3);
+  border-radius:var(--r-sm);
+  font-size:var(--fs-sm);
+  margin-right:var(--sp-2);
+}
+.night-veil{
+  display:none;
+  position:fixed;
+  top:0;right:0;bottom:0;left:0;
+  background:var(--bg-canvas);
+  z-index:90;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+  cursor:pointer;
+}
+.night-veil.show{display:flex}
+.night-veil span{
+  color:var(--bg-surface-3);
+  font-size:var(--fs-title);
+  font-weight:700;
+  letter-spacing:1px;
+}
+
 /* Card Header */
 .phead{
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:var(--sp-3);
 }
 .pbrand{
   display:flex;
   align-items:center;
-  gap:var(--sp-3);
   min-width:0;
+  margin-right:var(--sp-3);
+}
+.pbrand > * + *{
+  margin-left:var(--sp-3);
 }
 .picon{
   width:24px;
@@ -178,7 +613,6 @@ html,body{
   border-radius:var(--r-pill);
   display:inline-flex;
   align-items:center;
-  gap:var(--sp-2);
   flex-shrink:0;
 }
 .badge.live{background:var(--state-ok-soft);color:var(--state-ok)}
@@ -188,12 +622,14 @@ html,body{
   height:6px;
   border-radius:var(--r-pill);
   background:currentColor;
+  margin-right:var(--sp-2);
 }
 
 /* Dual Side-by-Side Radial Gauges inside Each Card */
 .wells{
   display:grid;
   grid-template-columns:1fr 1fr;
+  grid-gap:var(--sp-3);
   gap:var(--sp-3);
   min-height:0;
 }
@@ -215,7 +651,6 @@ html,body{
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:var(--sp-2);
 }
 .w-title{
   font-size:var(--fs-xs);
@@ -259,7 +694,7 @@ html,body{
 }
 .ring-center{
   position:absolute;
-  inset:0;
+  top:0;right:0;bottom:0;left:0;
   display:flex;
   flex-direction:column;
   align-items:center;
@@ -289,7 +724,6 @@ html,body{
   display:flex;
   flex-direction:column;
   align-items:center;
-  gap:var(--sp-1);
 }
 .w-used{
   font-size:var(--fs-sm);
@@ -297,6 +731,7 @@ html,body{
   color:var(--fg-secondary);
 }
 .w-reset{
+  margin-top:var(--sp-1);
   font-size:var(--fs-xs);
   font-weight:600;
   color:var(--fg-muted);
@@ -311,16 +746,47 @@ html,body{
   display:flex;
   align-items:center;
   justify-content:space-between;
-  gap:var(--sp-3);
-  padding:0 var(--sp-2);
+  padding:0 var(--sp-9) 0 var(--sp-2);
   font-size:var(--fs-sm);
   color:var(--fg-muted);
+}
+.dock-burn,.dock-models{display:none}
+.dock-left > span{white-space:nowrap}
+.batt-pill{
+  display:none;
+  align-items:center;
+  font-size:var(--fs-xs);
+  font-weight:800;
+  padding:var(--sp-1) var(--sp-3);
+  border-radius:var(--r-pill);
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  color:var(--fg-secondary);
+  white-space:nowrap;
+  flex-shrink:0;
+}
+.batt-pill.show{display:inline-flex}
+.batt-pill.chg{color:var(--state-ok)}
+.batt-pill.high{
+  background:var(--state-warn-soft);
+  border-color:var(--state-warn);
+  color:var(--state-warn);
+}
+.batt-pill.low{
+  background:var(--state-danger-soft);
+  border-color:var(--state-danger);
+  color:var(--state-danger);
 }
 .dock-left,.dock-right{
   display:flex;
   align-items:center;
-  gap:var(--sp-3);
   min-width:0;
+}
+.dock-left{
+  margin-right:var(--sp-3);
+}
+.dock-left > * + *,.dock-right > * + *{
+  margin-left:var(--sp-3);
 }
 .sdot{
   width:8px;
@@ -352,7 +818,7 @@ html,body{
 /* Settings Modal (Layer 01 Overlay) */
 .modal{
   position:fixed;
-  inset:0;
+  top:0;right:0;bottom:0;left:0;
   background:var(--bg-overlay);
   display:none;
   align-items:center;
@@ -395,6 +861,7 @@ html,body{
 .mgrid{
   display:grid;
   grid-template-columns:1fr 1fr;
+  grid-gap:var(--sp-4);
   gap:var(--sp-4);
   margin-bottom:var(--sp-4);
 }
@@ -411,12 +878,14 @@ html,body{
 }
 .msec h4.c{color:var(--accent-claude)}
 .msec h4.a{color:var(--accent-agy)}
-.pbtns{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+.pbtns{display:flex;flex-wrap:wrap}
 .pbtn{
   background:var(--bg-surface-3);
   border:var(--stroke-hairline) solid var(--border-subtle);
   color:var(--fg-secondary);
   padding:var(--sp-2) var(--sp-3);
+  margin-right:var(--sp-2);
+  margin-bottom:var(--sp-2);
   border-radius:var(--r-sm);
   font-size:var(--fs-sm);
   font-weight:700;
@@ -437,19 +906,35 @@ html,body{
 @media (min-width: 840px) and (min-height: 460px){
   :root{
     --safe-top-offset:var(--sp-6);
-    --gauge-size:clamp(132px,26vh,184px);
-    --fs-hero:clamp(28px,3.2vw,38px);
+    --gauge-size:156px;
+    --fs-hero:32px;
+    --fs-clock:88px;
+    --fs-clock-sec:24px;
+    --fs-date:16px;
+    --fs-wtemp:52px;
+  }
+  @supports (width: clamp(1px, 2px, 3px)){
+    :root{
+      --gauge-size:clamp(132px,26vh,184px);
+      --fs-hero:clamp(28px,3.2vw,38px);
+      --fs-clock:clamp(72px,9vw,120px);
+      --fs-wtemp:clamp(44px,5vw,64px);
+    }
   }
   .app{
     max-width:1120px;
     margin:0 auto;
     padding:var(--sp-6);
+    grid-gap:var(--sp-5);
     gap:var(--sp-5);
   }
-  .grid{gap:var(--sp-5)}
-  .pcard{padding:var(--sp-5);gap:var(--sp-4)}
-  .wells{gap:var(--sp-4)}
-  .well{padding:var(--sp-5)}
+  .grid,.standby-grid,.deck-grid{grid-gap:var(--sp-5);gap:var(--sp-5)}
+  .pcard{padding:var(--sp-5);grid-gap:var(--sp-4);gap:var(--sp-4)}
+  .wells{grid-gap:var(--sp-4);gap:var(--sp-4)}
+  .well,.clock-well,.pomo-well{padding:var(--sp-5)}
+  .sb-lunar{font-size:var(--fs-title)}
+  .dock{padding:0 var(--sp-2)}
+  .dock-burn,.dock-models,.dock-date-sep,.dock-today{display:inline}
 }
 
 /* M3 Breakpoint: Compact Mobile Portrait (< 600px) */
@@ -457,6 +942,7 @@ html,body{
   :root{
     --safe-top-offset:var(--sp-4);
     --gauge-size:112px;
+    --fs-clock:52px;
   }
   .app{
     position:relative;
@@ -464,14 +950,14 @@ html,body{
     min-height:100vh;
     padding:var(--sp-4);
   }
-  .grid{grid-template-columns:1fr;gap:var(--sp-4)}
+  .grid,.standby-grid,.deck-grid{grid-template-columns:1fr;grid-gap:var(--sp-4);gap:var(--sp-4)}
   .mgrid{grid-template-columns:1fr}
   .dock{flex-wrap:wrap;height:auto}
 }
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app" id="appRoot">
   <div class="grid">
     <!-- CLAUDE PANEL -->
     <section class="pcard claude" aria-label="Claude Quota">
@@ -590,19 +1076,167 @@ html,body{
     </section>
   </div>
 
+  <!-- STANDBY DESK CLOCK & WEATHER VIEW -->
+  <div class="standby-grid" aria-label="Desk Clock and Weather">
+    <section class="pcard agy" aria-label="Desk Clock">
+      <header class="phead">
+        <div class="pbrand">
+          <div class="picon agy" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          </div>
+          <span class="pname">ĐỒNG HỒ</span>
+          <span class="psource num" id="sbDayTag">--</span>
+        </div>
+        <span class="badge live" id="sbBadge"><span class="bdot"></span><span id="sbBadgeTxt">STANDBY</span></span>
+      </header>
+
+      <div class="clock-body">
+        <div class="clock-well">
+          <div class="sb-time-row">
+            <span class="sb-time num" id="sbTime">--:--</span>
+            <span class="sb-sec num" id="sbSec">:00</span>
+          </div>
+          <div class="sb-date num" id="sbDate">--</div>
+          <div class="sb-lunar num" id="sbLunar">--</div>
+        </div>
+        <div class="sb-ai-row" id="sbAiRow" title="Chạm để xem AI Quota">
+          <div class="sb-mini c num"><span>CLAUDE 5H</span><b id="sbClaude">--%</b></div>
+          <div class="sb-mini a num"><span>AGY 5H</span><b id="sbAgy">--%</b></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pcard claude" aria-label="Weather">
+      <header class="phead">
+        <div class="pbrand">
+          <div class="picon claude" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.8 18h10.5a3.7 3.7 0 0 0 .5-7.4A5 5 0 0 0 8 9.4a3.9 3.9 0 0 0-1.2 8.6z"/></svg>
+          </div>
+          <span class="pname" id="wCity">THỜI TIẾT</span>
+        </div>
+        <div class="w-head-right">
+          <span class="psource num" id="wUpdated">--:--</span>
+          <button class="w-ref" id="btnWRefresh" type="button" aria-label="Làm mới">↻</button>
+        </div>
+      </header>
+
+      <div class="w-body">
+        <div class="w-hero">
+          <div class="w-icon" id="wIcon"></div>
+          <div class="w-temp num" id="wTemp">--°</div>
+          <div class="w-hero-meta">
+            <div class="w-desc" id="wDesc">Đang tải...</div>
+            <div class="w-feels num" id="wFeels">Cảm giác --° · --/--°</div>
+          </div>
+        </div>
+        <div class="w-status-row">
+          <div class="w-advice" id="wAdvice">Đang kiểm tra dự báo 12 giờ tới...</div>
+          <span class="w-aqi num" id="wAqi">AQI --</span>
+        </div>
+        <div class="w-hourly num" id="wHourly"></div>
+        <div class="w-meta num" id="wMeta">Độ ẩm --% · Gió -- km/h · Mưa --% · UV --</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- SCREEN 3: POMODORO & HOST DECK -->
+  <div class="deck-grid" aria-label="Pomodoro and Host Deck">
+    <section class="pcard agy" aria-label="Pomodoro Timer">
+      <header class="phead">
+        <div class="pbrand">
+          <div class="picon agy" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3"/></svg>
+          </div>
+          <span class="pname">POMODORO</span>
+          <span class="psource num" id="pomoPresetTag">25P</span>
+        </div>
+        <span class="badge idle" id="pomoBadge"><span class="bdot"></span><span id="pomoBadgeTxt">SẴN SÀNG</span></span>
+      </header>
+
+      <div class="pomo-body">
+        <div class="pomo-well">
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="pomoArc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="pomoVal">25:00</span>
+              <span class="ring-sub" id="pomoSub">Tập trung</span>
+            </div>
+          </div>
+        </div>
+        <div class="pomo-ctrls">
+          <div class="pomo-group">
+            <button class="pomo-btn primary" id="pomoStartBtn" type="button">Bắt đầu</button>
+            <button class="pomo-btn" id="pomoResetBtn" type="button">Đặt lại</button>
+          </div>
+          <div class="pomo-group" id="pomoPresets">
+            <button class="pomo-btn num on" data-min="25" data-lbl="Tập trung" type="button">25p</button>
+            <button class="pomo-btn num" data-min="5" data-lbl="Nghỉ ngắn" type="button">5p</button>
+            <button class="pomo-btn num" data-min="15" data-lbl="Nghỉ dài" type="button">15p</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pcard claude" aria-label="Host Deck">
+      <header class="phead">
+        <div class="pbrand">
+          <div class="picon claude" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>
+          </div>
+          <span class="pname">HOST DECK</span>
+        </div>
+        <span class="psource" id="deckStatus">Sẵn sàng</span>
+      </header>
+
+      <div class="deck-pad" id="deckPad">
+        <button class="dpad" type="button" data-act="mute">
+          <span class="dpad-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg></span>
+          <span class="dpad-lbl">Tắt tiếng</span>
+        </button>
+        <button class="dpad" type="button" data-act="vol_down">
+          <span class="dpad-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 12h4"/></svg></span>
+          <span class="dpad-lbl">Giảm âm</span>
+        </button>
+        <button class="dpad" type="button" data-act="vol_up">
+          <span class="dpad-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 12h4M17.5 10v4"/></svg></span>
+          <span class="dpad-lbl">Tăng âm</span>
+        </button>
+        <button class="dpad" type="button" data-act="open_antigravity">
+          <span class="dpad-ic agy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></span>
+          <span class="dpad-lbl">Antigravity</span>
+        </button>
+        <button class="dpad" type="button" data-act="open_claude">
+          <span class="dpad-ic"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg></span>
+          <span class="dpad-lbl">Claude</span>
+        </button>
+        <button class="dpad" type="button" data-act="sleep_display">
+          <span class="dpad-ic agy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
+          <span class="dpad-lbl">Tắt màn</span>
+        </button>
+      </div>
+    </section>
+  </div>
+
   <!-- Integrated Bottom Telemetry Dock -->
   <footer class="dock num">
     <div class="dock-left">
       <span id="statusDot" class="sdot idle"></span>
-      <span>Hôm nay <b id="fToday">--</b></span>
-      <span>·</span>
-      <span>Tốc độ <b id="fBurn">--/p</b></span>
-      <span>·</span>
+      <button class="cfg-btn vtab on" id="vtabAi" data-view="ai" type="button">AI</button>
+      <button class="cfg-btn vtab" id="vtabClock" data-view="clock" type="button">Đồng hồ</button>
+      <button class="cfg-btn vtab" id="vtabDeck" data-view="deck" type="button">Deck</button>
+      <button class="cfg-btn" id="openCfg" type="button" aria-label="Cài đặt">⚙</button>
+      <span class="dock-today">Hôm nay <b id="fToday">--</b></span>
+      <span class="dock-burn">· Tốc độ <b id="fBurn">--/p</b></span>
+      <span class="dock-date-sep">·</span>
       <span id="clock">--:--:--</span>
+      <span class="dock-weather" id="dockWeather"></span>
     </div>
     <div class="dock-right">
       <span class="dock-models" id="fModels"></span>
-      <button class="cfg-btn" id="openCfg">⚙ Gói</button>
+      <span class="batt-pill num" id="dockBatt"></span>
     </div>
   </footer>
 </div>
@@ -624,12 +1258,26 @@ html,body{
         <div class="pbtns" id="agyPlans"></div>
       </div>
     </div>
+    <div class="msec-full">
+      <h4>Chế độ màn hình phụ &amp; Thời tiết</h4>
+      <div class="pbtns" id="modeBtns">
+        <button class="pbtn" type="button" data-mode="standby">Tự động (AI/Đồng hồ)</button>
+        <button class="pbtn" type="button" data-mode="always_ai">Luôn AI</button>
+        <button class="pbtn" type="button" data-mode="always_clock">Luôn Đồng hồ</button>
+        <button class="pbtn" type="button" data-mode="sleep">Tắt khi nghỉ</button>
+      </div>
+      <div class="city-row">
+        <input class="city-input" id="cfgCity" type="text" placeholder="Để trống = tự nhận theo IP (vd: Ho Chi Minh City, Hanoi)">
+        <button class="cfg-btn" id="saveCityBtn" type="button">Lưu</button>
+      </div>
+    </div>
     <div class="mnote">
-      Claude lấy % thật trực tiếp từ Claude Desktop (plan-usage-history.json). Antigravity tính theo token quy đổi từ log cục bộ trên Mac.
+      Claude lấy % thật từ Claude Desktop. Antigravity tính theo log cục bộ trên Mac. Chế độ Tự động chuyển Đồng hồ + Thời tiết khi nghỉ 90s và tự tắt khuya 23:00–07:00.
     </div>
   </div>
 </div>
 
+<div class="night-veil num" id="nightVeil"><span id="nvTime"></span></div>
 <script>
 (function(){
   var $ = function(id){ return document.getElementById(id); };
@@ -641,6 +1289,562 @@ html,body{
   var COL_DANGER = css.getPropertyValue("--state-danger").trim();
   var COL_CLAUDE = css.getPropertyValue("--accent-claude").trim();
   var COL_AGY = css.getPropertyValue("--accent-agy").trim();
+  var currentView = "ai";
+  var manualOverride = null;
+  var lastServerView = null;
+  var lastWeatherFetch = 0;
+  var offlineStreak = 0;
+  var macOffline = false;
+  var browserBatt = null;
+  var lastBattPostMs = 0;
+  var lastBattKey = "";
+  var nightPeekUntil = 0;
+  var isAndroid = (navigator.userAgent || "").toLowerCase().indexOf("android") !== -1;
+
+  function isNightLocal(){
+    var h = new Date().getHours();
+    return h >= 23 || h < 7;
+  }
+
+  function updateNightVeil(){
+    var veil = $("nightVeil");
+    if(!veil) return;
+    var now = new Date();
+    $("nvTime").textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes());
+    var wpAsleep = Boolean(lastData && lastData.wake && lastData.wake.wallpanel && lastData.wake.wallpanel.state === "asleep");
+    var shouldDim = Date.now() >= nightPeekUntil && (wpAsleep || (macOffline && isNightLocal()));
+    veil.className = shouldDim ? "night-veil num show" : "night-veil num";
+  }
+
+  function renderBattery(level, charging){
+    var pill = $("dockBatt");
+    if(level == null || isNaN(level)){
+      pill.className = "batt-pill num";
+      return;
+    }
+    var pct = Math.max(0, Math.min(100, Math.round(Number(level))));
+    var chg = Boolean(charging);
+    if(!chg && pct <= 25){
+      pill.className = "batt-pill num show low";
+      pill.textContent = "🔋 CẮM SẠC " + pct + "%";
+    } else if(chg && pct >= 80){
+      pill.className = "batt-pill num show high";
+      pill.textContent = "⚡ RÚT SẠC " + pct + "%";
+    } else if(chg){
+      pill.className = "batt-pill num show chg";
+      pill.textContent = "⚡ " + pct + "%";
+    } else {
+      pill.className = "batt-pill num show";
+      pill.textContent = "🔋 " + pct + "%";
+    }
+  }
+
+  function syncBatteryFromBrowser(forcePost){
+    if(!browserBatt) return;
+    var pct = Math.round(browserBatt.level * 100);
+    var chg = Boolean(browserBatt.charging);
+    renderBattery(pct, chg);
+    if(!isAndroid || macOffline) return;
+    var key = pct + ":" + (chg ? 1 : 0);
+    var nowMs = Date.now();
+    if(forcePost || key !== lastBattKey || (nowMs - lastBattPostMs) >= 60000){
+      lastBattKey = key;
+      lastBattPostMs = nowMs;
+      fetch("/api/phone-battery", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({level: pct, charging: chg})
+      }).catch(function(){});
+    }
+  }
+
+  function initBattery(){
+    if(!navigator.getBattery) return;
+    try{
+      navigator.getBattery().then(function(bm){
+        browserBatt = bm;
+        bm.addEventListener("levelchange", function(){ syncBatteryFromBrowser(true); });
+        bm.addEventListener("chargingchange", function(){ syncBatteryFromBrowser(true); });
+        syncBatteryFromBrowser(true);
+      }).catch(function(){});
+    }catch(e){}
+  }
+
+  function wmoClient(code, isDay){
+    var c = parseInt(code, 10);
+    if(c === 0) return {desc:"Trời quang", icon:isDay ? "clear_day" : "clear_night"};
+    if(c === 1) return {desc:"Ít mây", icon:isDay ? "partly_day" : "partly_night"};
+    if(c === 2) return {desc:"Mây rải rác", icon:isDay ? "partly_day" : "partly_night"};
+    if(c === 3) return {desc:"Nhiều mây", icon:"cloudy"};
+    if(c === 45 || c === 48) return {desc:"Sương mù", icon:"fog"};
+    if(c >= 51 && c <= 57) return {desc:"Mưa phùn", icon:"drizzle"};
+    if(c === 61 || c === 80) return {desc:"Mưa nhẹ", icon:"rain"};
+    if(c === 63 || c === 81) return {desc:"Mưa vừa", icon:"rain"};
+    if(c === 65 || c === 66 || c === 67 || c === 82) return {desc:"Mưa to", icon:"heavy_rain"};
+    if(c === 95 || c === 96 || c === 99) return {desc:"Mưa dông", icon:"storm"};
+    return {desc:"Có mây", icon:"cloudy"};
+  }
+
+  function aqiClient(val){
+    var v = Number(val);
+    if(v <= 50) return {label:"Tốt", level:"ok"};
+    if(v <= 100) return {label:"Trung bình", level:"warn"};
+    if(v <= 150) return {label:"Kém", level:"danger"};
+    if(v <= 200) return {label:"Xấu", level:"danger"};
+    return {label:"Rất xấu", level:"danger"};
+  }
+
+  function fetchWeatherDirect(){
+    var loc = {lat: 10.8231, lon: 106.6297, city: "TP. Hồ Chí Minh"};
+    try{
+      var saved = window.localStorage.getItem("ai_hud_wloc");
+      if(saved){
+        var parsed = JSON.parse(saved);
+        if(parsed && parsed.lat != null && parsed.lon != null){
+          loc = parsed;
+        }
+      }
+    }catch(e){}
+    var url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon +
+      "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m" +
+      "&hourly=temperature_2m,precipitation_probability,weather_code,uv_index,is_day" +
+      "&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2";
+    var aqUrl = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + loc.lat + "&longitude=" + loc.lon +
+      "&current=us_aqi,pm2_5,pm10&timezone=auto";
+    Promise.all([
+      fetch(url, {cache:"no-store"}).then(function(r){ return r.json(); }),
+      fetch(aqUrl, {cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return null; })
+    ])
+      .then(function(results){
+        var data = results[0];
+        var aqData = results[1];
+        var airQ = null;
+        if(aqData && aqData.current && aqData.current.us_aqi != null){
+          var aqiVal = Number(aqData.current.us_aqi);
+          var ai = aqiClient(aqiVal);
+          airQ = {
+            us_aqi: Math.round(aqiVal),
+            pm2_5: Math.round(Number(aqData.current.pm2_5 || 0) * 10) / 10,
+            pm10: Math.round(Number(aqData.current.pm10 || 0) * 10) / 10,
+            label: ai.label,
+            level: ai.level
+          };
+        }
+        var cur = data.current || {};
+        var hr = data.hourly || {};
+        var dy = data.daily || {};
+        var times = hr.time || [];
+        var prefix = String(cur.time || "").slice(0, 13);
+        var idx = 0;
+        for(var i = 0; i < times.length; i++){
+          if(String(times[i]).indexOf(prefix) === 0){ idx = i; break; }
+        }
+        var isDay = Boolean(cur.is_day);
+        var info = wmoClient(cur.weather_code, isDay);
+        var probs = hr.precipitation_probability || [];
+        var temps = hr.temperature_2m || [];
+        var codes = hr.weather_code || [];
+        var days = hr.is_day || [];
+        var uvs = hr.uv_index || [];
+        var uvNow = Number(uvs[idx] || 0);
+        var slots = [];
+        var offsets = [2, 4, 6, 8];
+        for(var j = 0; j < offsets.length; j++){
+          var si = Math.min(idx + offsets[j], times.length - 1);
+          if(si < 0) break;
+          var sInfo = wmoClient(codes[si], Boolean(days[si]));
+          slots.push({
+            hour: String(times[si]).slice(11, 13) + "h",
+            temp_c: Math.round(Number(temps[si] || 0)),
+            rain_prob: Math.round(Number(probs[si] || 0)),
+            icon: sInfo.icon
+          });
+        }
+        var firstRain = null, maxRain = 0;
+        for(var k = 1; k <= 12 && (idx + k) < times.length; k++){
+          var pr = Math.round(Number(probs[idx + k] || 0));
+          if(pr > maxRain) maxRain = pr;
+          if(firstRain === null && pr >= 40) firstRain = String(times[idx + k]).slice(11, 13);
+        }
+        var adv = firstRain !== null
+          ? {level:"rain", text:"Có thể mưa lúc " + firstRain + ":00 (cao nhất " + maxRain + "%)"}
+          : (uvNow >= 8 ? {level:"uv", text:"UV cao (" + Math.round(uvNow) + ") — nên che nắng"} : {level:"ok", text:"Trời khô ráo trong 12 giờ tới"});
+        var now = new Date();
+        lastWeatherFetch = Date.now();
+        renderWeather({
+          city: loc.city || "TP. Hồ Chí Minh",
+          lat: loc.lat,
+          lon: loc.lon,
+          updated_hm: pad2(now.getHours()) + ":" + pad2(now.getMinutes()),
+          current: {
+            temp_c: Math.round(Number(cur.temperature_2m || 0)),
+            feels_like_c: Math.round(Number(cur.apparent_temperature || 0)),
+            humidity: Math.round(Number(cur.relative_humidity_2m || 0)),
+            wind_kmh: Math.round(Number(cur.wind_speed_10m || 0)),
+            rain_prob: Math.round(Number(probs[idx] || 0)),
+            uv_index: Math.round(uvNow * 10) / 10,
+            desc: info.desc,
+            icon: info.icon,
+            today_high: Math.round(Number((dy.temperature_2m_max && dy.temperature_2m_max[0]) || cur.temperature_2m || 0)),
+            today_low: Math.round(Number((dy.temperature_2m_min && dy.temperature_2m_min[0]) || cur.temperature_2m || 0))
+          },
+          air_quality: airQ,
+          advice: adv,
+          hourly: slots
+        });
+      })
+      .catch(function(){});
+  }
+
+  function pad2(n){ return n < 10 ? "0" + n : String(n); }
+
+  var lunarCacheKey = "";
+  var lunarCacheText = "";
+  var pomoTotalSec = 1500;
+  var pomoLeftSec = 1500;
+  var pomoRunning = false;
+  var pomoLabel = "Tập trung";
+
+  function playPomoChime(){
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return;
+    try{
+      var ctx = new AC();
+      var notes = [659.25, 880.0, 1046.5];
+      for(var i = 0; i < notes.length; i++){
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = notes[i];
+        var t0 = ctx.currentTime + i * 0.16;
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.exponentialRampToValueAtTime(0.09, t0 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.28);
+      }
+      setTimeout(function(){ if(ctx.close) ctx.close().catch(function(){}); }, 1200);
+    }catch(e){}
+  }
+
+  function renderPomo(){
+    var m = Math.floor(pomoLeftSec / 60);
+    var s = pomoLeftSec % 60;
+    $("pomoVal").textContent = pad2(m) + ":" + pad2(s);
+    $("pomoSub").textContent = pomoLabel;
+    var ratio = pomoTotalSec > 0 ? Math.max(0, Math.min(1, pomoLeftSec / pomoTotalSec)) : 0;
+    var arc = $("pomoArc");
+    arc.style.strokeDasharray = ARC_LEN.toFixed(2);
+    arc.style.strokeDashoffset = (ARC_LEN * (1 - ratio)).toFixed(2);
+    arc.style.stroke = pomoLeftSec === 0 ? COL_OK : (pomoRunning ? COL_AGY : COL_CLAUDE);
+    $("pomoStartBtn").textContent = pomoRunning ? "Tạm dừng" : (pomoLeftSec === 0 ? "Chạy lại" : "Bắt đầu");
+    var badge = $("pomoBadge");
+    if(pomoRunning){
+      badge.className = "badge live";
+      $("pomoBadgeTxt").textContent = "ĐANG CHẠY";
+    } else if(pomoLeftSec === 0){
+      badge.className = "badge live";
+      $("pomoBadgeTxt").textContent = "HẾT GIỜ";
+    } else {
+      badge.className = "badge idle";
+      $("pomoBadgeTxt").textContent = "SẴN SÀNG";
+    }
+  }
+
+  function tickPomo(){
+    if(!pomoRunning) return;
+    if(pomoLeftSec > 0){
+      pomoLeftSec--;
+      renderPomo();
+      if(pomoLeftSec === 0){
+        pomoRunning = false;
+        renderPomo();
+        playPomoChime();
+      }
+    }
+  }
+
+  function sendMacAction(act, btnEl){
+    if(btnEl) btnEl.classList.add("busy");
+    $("deckStatus").textContent = "Đang gửi...";
+    fetch("/api/mac-action", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({action: act})
+    })
+      .then(function(r){ return r.json(); })
+      .then(function(res){
+        if(res && res.ok){
+          $("deckStatus").textContent = res.label || "OK";
+        } else {
+          $("deckStatus").textContent = "Lỗi lệnh";
+        }
+      })
+      .catch(function(){
+        $("deckStatus").textContent = "Mac offline";
+      })
+      .then(function(){
+        if(btnEl) setTimeout(function(){ btnEl.classList.remove("busy"); }, 180);
+      });
+  }
+
+  function jdFromDate(dd, mm, yy){
+    var a = Math.floor((14 - mm) / 12);
+    var y = yy + 4800 - a;
+    var m = mm + 12 * a - 3;
+    var jd = dd + Math.floor((153 * m + 2) / 5) + 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) - 32045;
+    if(jd < 2299161){
+      jd = dd + Math.floor((153 * m + 2) / 5) + 365 * y + Math.floor(y / 4) - 32083;
+    }
+    return jd;
+  }
+
+  function getNewMoonDay(k, timeZone){
+    var T = k / 1236.85;
+    var T2 = T * T;
+    var T3 = T2 * T;
+    var dr = Math.PI / 180;
+    var Jd1 = 2415020.75933 + 29.53058868 * k + 0.0001178 * T2 - 0.000000155 * T3;
+    Jd1 = Jd1 + 0.00033 * Math.sin((166.56 + 132.87 * T - 0.009173 * T2) * dr);
+    var M = 359.2242 + 29.10535608 * k - 0.0000333 * T2 - 0.00000347 * T3;
+    var Mpr = 306.0253 + 385.81691806 * k + 0.0107306 * T2 + 0.00001236 * T3;
+    var F = 21.2964 + 390.67050646 * k - 0.0016528 * T2 - 0.00000239 * T3;
+    var C1 = (0.1734 - 0.000393 * T) * Math.sin(M * dr) + 0.0021 * Math.sin(2 * dr * M);
+    C1 = C1 - 0.4068 * Math.sin(Mpr * dr) + 0.0161 * Math.sin(dr * 2 * Mpr);
+    C1 = C1 - 0.0004 * Math.sin(dr * 3 * Mpr);
+    C1 = C1 + 0.0104 * Math.sin(dr * 2 * F) - 0.0051 * Math.sin(dr * (M + Mpr));
+    C1 = C1 - 0.0074 * Math.sin(dr * (M - Mpr)) + 0.0004 * Math.sin(dr * (2 * F + M));
+    C1 = C1 - 0.0004 * Math.sin(dr * (2 * F - M)) - 0.0006 * Math.sin(dr * (2 * F + Mpr));
+    C1 = C1 + 0.0010 * Math.sin(dr * (2 * F - Mpr)) + 0.0005 * Math.sin(dr * (2 * Mpr + M));
+    var deltat;
+    if(T < -11){
+      deltat = 0.001 + 0.000839 * T + 0.0002261 * T2 - 0.00000845 * T3 - 0.000000081 * T * T3;
+    } else {
+      deltat = -0.000278 + 0.000265 * T + 0.000262 * T2;
+    }
+    var JdNew = Jd1 + C1 - deltat;
+    return Math.floor(JdNew + 0.5 + timeZone / 24);
+  }
+
+  function getSunLongitude(jdn, timeZone){
+    var T = (jdn - 2451545.5 - timeZone / 24) / 36525;
+    var T2 = T * T;
+    var dr = Math.PI / 180;
+    var M = 357.52910 + 35999.05030 * T - 0.0001559 * T2 - 0.00000048 * T * T2;
+    var L0 = 280.46645 + 36000.76983 * T + 0.0003032 * T2;
+    var DL = (1.914600 - 0.004817 * T - 0.000014 * T2) * Math.sin(dr * M);
+    DL = DL + (0.019993 - 0.000101 * T) * Math.sin(dr * 2 * M) + 0.000290 * Math.sin(dr * 3 * M);
+    var L = (L0 + DL) * dr;
+    L = L - Math.PI * 2 * Math.floor(L / (Math.PI * 2));
+    return Math.floor(L / Math.PI * 6);
+  }
+
+  function getLunarMonth11(yy, timeZone){
+    var off = jdFromDate(31, 12, yy) - 2415021;
+    var k = Math.floor(off / 29.530588853);
+    var nm = getNewMoonDay(k, timeZone);
+    var sunLong = getSunLongitude(nm, timeZone);
+    if(sunLong >= 9){
+      nm = getNewMoonDay(k - 1, timeZone);
+    }
+    return nm;
+  }
+
+  function getLeapMonthOffset(a11, timeZone){
+    var k = Math.floor((a11 - 2415021.076998695) / 29.530588853 + 0.5);
+    var last = 0;
+    var i = 1;
+    var arc = getSunLongitude(getNewMoonDay(k + i, timeZone), timeZone);
+    do {
+      last = arc;
+      i++;
+      arc = getSunLongitude(getNewMoonDay(k + i, timeZone), timeZone);
+    } while(arc !== last && i < 14);
+    return i - 1;
+  }
+
+  function solarToLunar(dd, mm, yy, timeZone){
+    var dayNumber = jdFromDate(dd, mm, yy);
+    var k = Math.floor((dayNumber - 2415021.076998695) / 29.530588853);
+    var monthStart = getNewMoonDay(k + 1, timeZone);
+    if(monthStart > dayNumber){
+      monthStart = getNewMoonDay(k, timeZone);
+    }
+    var a11 = getLunarMonth11(yy, timeZone);
+    var b11 = a11;
+    var lunarYear;
+    if(a11 >= monthStart){
+      lunarYear = yy;
+      a11 = getLunarMonth11(yy - 1, timeZone);
+    } else {
+      lunarYear = yy + 1;
+      b11 = getLunarMonth11(yy + 1, timeZone);
+    }
+    var lunarDay = dayNumber - monthStart + 1;
+    var diff = Math.floor((monthStart - a11) / 29);
+    var lunarLeap = 0;
+    var lunarMonth = diff + 11;
+    if(b11 - a11 > 365){
+      var leapMonthDiff = getLeapMonthOffset(a11, timeZone);
+      if(diff >= leapMonthDiff){
+        lunarMonth = diff + 10;
+        if(diff === leapMonthDiff){
+          lunarLeap = 1;
+        }
+      }
+    }
+    if(lunarMonth > 12){
+      lunarMonth = lunarMonth - 12;
+    }
+    if(lunarMonth >= 11 && diff < 4){
+      lunarYear -= 1;
+    }
+    return {day: lunarDay, month: lunarMonth, year: lunarYear, leap: lunarLeap};
+  }
+
+  function lunarYearCanChi(yy){
+    var CAN = ["Canh","Tân","Nhâm","Quý","Giáp","Ất","Bính","Đinh","Mậu","Kỷ"];
+    var CHI = ["Thân","Dậu","Tuất","Hợi","Tý","Sửu","Dần","Mão","Thìn","Tỵ","Ngọ","Mùi"];
+    return CAN[yy % 10] + " " + CHI[yy % 12];
+  }
+
+  function formatLunarText(dd, mm, yy){
+    var key = yy + "-" + mm + "-" + dd;
+    if(key === lunarCacheKey) return lunarCacheText;
+    var l = solarToLunar(dd, mm, yy, 7);
+    var cc = lunarYearCanChi(l.year);
+    var leapTxt = l.leap ? " (Nhuận)" : "";
+    var txt;
+    if(l.day === 1 && l.month === 1){
+      txt = "Mùng 1 Tết " + cc;
+    } else if(l.day === 1){
+      txt = "Mùng 1/" + l.month + leapTxt + " ÂL · " + cc;
+    } else if(l.day === 15){
+      txt = "Rằm " + l.day + "/" + l.month + leapTxt + " ÂL · " + cc;
+    } else {
+      txt = "Âm lịch " + l.day + "/" + l.month + leapTxt + " · " + cc;
+    }
+    lunarCacheKey = key;
+    lunarCacheText = txt;
+    return txt;
+  }
+
+  function tickClock(){
+    var now = new Date();
+    var hh = pad2(now.getHours());
+    var mm = pad2(now.getMinutes());
+    var ss = pad2(now.getSeconds());
+    var days = ["Chủ Nhật","Thứ Hai","Thứ Ba","Thứ Tư","Thứ Năm","Thứ Sáu","Thứ Bảy"];
+    var dShort = ["CN","T2","T3","T4","T5","T6","T7"];
+    $("clock").textContent = hh + ":" + mm + ":" + ss;
+    $("sbTime").textContent = hh + ":" + mm;
+    $("sbSec").textContent = ":" + ss;
+    $("sbDate").textContent = days[now.getDay()] + ", " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1) + "/" + now.getFullYear();
+    $("sbLunar").textContent = formatLunarText(now.getDate(), now.getMonth() + 1, now.getFullYear());
+    $("sbDayTag").textContent = dShort[now.getDay()] + " " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1);
+    tickPomo();
+    updateNightVeil();
+  }
+
+  function applyView(mode){
+    if(mode === "clock") currentView = "clock";
+    else if(mode === "deck") currentView = "deck";
+    else currentView = "ai";
+    var root = $("appRoot");
+    if(currentView === "clock") root.className = "app mode-clock";
+    else if(currentView === "deck") root.className = "app mode-deck";
+    else root.className = "app";
+    $("vtabAi").className = "cfg-btn vtab" + (currentView === "ai" ? " on" : "");
+    $("vtabClock").className = "cfg-btn vtab" + (currentView === "clock" ? " on" : "");
+    $("vtabDeck").className = "cfg-btn vtab" + (currentView === "deck" ? " on" : "");
+  }
+
+  function wSvg(iconKey, size){
+    var s = size || 24;
+    var sun = '<circle cx="12" cy="12" r="4.5" fill="var(--accent-claude)"/>' +
+      '<g stroke="var(--accent-claude)" stroke-width="1.8" stroke-linecap="round">' +
+      '<line x1="12" y1="2.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.5"/>' +
+      '<line x1="2.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.5" y2="12"/>' +
+      '<line x1="5.3" y1="5.3" x2="7.1" y2="7.1"/><line x1="16.9" y1="16.9" x2="18.7" y2="18.7"/>' +
+      '<line x1="18.7" y1="5.3" x2="16.9" y2="7.1"/><line x1="7.1" y1="16.9" x2="5.3" y2="18.7"/></g>';
+    var moon = '<path d="M15.8 14.9A6 6 0 0 1 9.1 5.2a6.5 6.5 0 1 0 6.7 9.7z" fill="var(--fg-secondary)"/>';
+    var cloud = '<path d="M6.8 17.5h10.5a3.7 3.7 0 0 0 .5-7.4A5 5 0 0 0 8 8.9a3.9 3.9 0 0 0-1.2 8.6z" fill="var(--fg-secondary)"/>';
+    var dCloud = '<path d="M6.8 16h10.5a3.5 3.5 0 0 0 .5-7A4.8 4.8 0 0 0 8.2 7.9a3.7 3.7 0 0 0-1.4 8.1z" fill="var(--fg-muted)"/>';
+    var inner = cloud;
+    if(iconKey === "clear_day") inner = sun;
+    else if(iconKey === "clear_night") inner = moon;
+    else if(iconKey === "partly_day"){
+      inner = '<g transform="translate(-2.5,-2.5) scale(0.75)">' + sun + '</g>' +
+        '<path d="M7.8 18.5h9.5a3.2 3.2 0 0 0 .4-6.4 4.3 4.3 0 0 0-8.2-1 3.3 3.3 0 0 0-1.7 7.4z" fill="var(--fg-primary)"/>';
+    } else if(iconKey === "partly_night"){
+      inner = '<g transform="translate(2,-2) scale(0.72)">' + moon + '</g>' +
+        '<path d="M6.5 18.5h9.8a3.2 3.2 0 0 0 .4-6.4 4.3 4.3 0 0 0-8.2-1 3.3 3.3 0 0 0-2 7.4z" fill="var(--fg-secondary)"/>';
+    } else if(iconKey === "fog"){
+      inner = dCloud + '<g stroke="var(--fg-secondary)" stroke-width="1.6" stroke-linecap="round"><line x1="5" y1="18" x2="19" y2="18"/><line x1="7" y1="20.5" x2="17" y2="20.5"/></g>';
+    } else if(iconKey === "drizzle"){
+      inner = dCloud + '<g stroke="var(--accent-agy)" stroke-width="1.6" stroke-linecap="round"><line x1="9" y1="18.2" x2="8.5" y2="20.2"/><line x1="15" y1="18.2" x2="14.5" y2="20.2"/></g>';
+    } else if(iconKey === "rain" || iconKey === "heavy_rain"){
+      inner = dCloud + '<g stroke="var(--accent-agy)" stroke-width="1.8" stroke-linecap="round"><line x1="8.5" y1="18" x2="7.5" y2="21"/><line x1="12.5" y1="18" x2="11.5" y2="21"/>' + (iconKey === "heavy_rain" ? '<line x1="16.5" y1="18" x2="15.5" y2="21"/>' : '') + '</g>';
+    } else if(iconKey === "storm"){
+      inner = dCloud + '<polygon points="12.5,15.5 9.5,20 12,20 11,23 15.5,18 12.8,18" fill="var(--state-warn)"/>';
+    }
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24">' + inner + '</svg>';
+  }
+
+  function renderWeather(w){
+    if(!w) return;
+    if(w.lat != null && w.lon != null){
+      try{
+        window.localStorage.setItem("ai_hud_wloc", JSON.stringify({lat: w.lat, lon: w.lon, city: w.city || "TP. Hồ Chí Minh"}));
+      }catch(e){}
+    }
+    $("wCity").textContent = (w.city || "THỜI TIẾT").toUpperCase();
+    $("wUpdated").textContent = w.updated_hm || "--:--";
+    var cur = w.current;
+    var aq = w.air_quality || null;
+    var aqiEl = $("wAqi");
+    if(aq && aq.us_aqi != null){
+      var shortLbl = aq.label === "Trung bình" ? "TB" : (aq.label || "");
+      aqiEl.textContent = "AQI " + aq.us_aqi + (shortLbl ? " · " + shortLbl : "");
+      aqiEl.className = "w-aqi num" + (aq.level === "warn" ? " warn" : (aq.level === "danger" ? " danger" : ""));
+    } else {
+      aqiEl.textContent = "AQI --";
+      aqiEl.className = "w-aqi num";
+    }
+    if(cur){
+      $("wIcon").innerHTML = wSvg(cur.icon, 44);
+      $("wTemp").textContent = cur.temp_c + "°";
+      $("wDesc").textContent = cur.desc || "--";
+      $("wFeels").textContent = "Cảm giác " + cur.feels_like_c + "° · " + cur.today_low + "°/" + cur.today_high + "°";
+      if(aq && aq.pm2_5 != null){
+        $("wMeta").textContent = "PM2.5 " + aq.pm2_5 + " · Ẩm " + cur.humidity + "% · Gió " + cur.wind_kmh + " km/h · UV " + cur.uv_index;
+        $("dockWeather").textContent = "· " + cur.temp_c + "° · AQI " + aq.us_aqi;
+      } else {
+        $("wMeta").textContent = "Độ ẩm " + cur.humidity + "% · Gió " + cur.wind_kmh + " km/h · Mưa " + cur.rain_prob + "% · UV " + cur.uv_index;
+        $("dockWeather").textContent = "· " + cur.temp_c + "° " + (w.city === "TP. Hồ Chí Minh" ? "TP.HCM" : (w.city || ""));
+      }
+    }
+    var adv = w.advice || {level:"ok", text:""};
+    var advEl = $("wAdvice");
+    advEl.textContent = adv.text || "";
+    advEl.className = "w-advice" + (adv.level === "rain" ? " rain" : (adv.level === "uv" ? " uv" : ""));
+    var hrs = w.hourly || [];
+    var html = "";
+    for(var i = 0; i < hrs.length; i++){
+      var h = hrs[i];
+      html += '<div class="w-slot"><span class="w-slot-h">' + h.hour + '</span><div class="w-slot-ic">' + wSvg(h.icon, 18) + '</div><span class="w-slot-t">' + h.temp_c + '°</span><span class="w-slot-r' + (h.rain_prob >= 30 ? ' wet' : '') + '">' + h.rain_prob + '%</span></div>';
+    }
+    $("wHourly").innerHTML = html;
+  }
+
+  function fetchWeather(force){
+    fetch("/api/weather" + (force ? "?force=1" : ""), {cache:"no-store"})
+      .then(function(r){ return r.json(); })
+      .then(function(w){ lastWeatherFetch = Date.now(); renderWeather(w); })
+      .catch(function(){});
+  }
 
   function fmt(n){
     if(n == null || isNaN(n)) return "0";
@@ -706,17 +1910,41 @@ html,body{
   function render(d){
     lastData = d;
     $("statusDot").className = "sdot " + (d.active ? "" : "idle");
-    $("clock").textContent = d.updated_at;
     $("fToday").textContent = fmt(d.today_total);
     $("fBurn").textContent = fmt(d.burn_rate_tpm) + "/p";
 
     renderProvider("c", d.claude, COL_CLAUDE);
     renderProvider("a", d.antigravity, COL_AGY);
 
+    $("sbClaude").textContent = Math.max(0, 100 - Math.min(100, Math.round(d.claude.h5.used_pct))) + "%";
+    $("sbAgy").textContent = Math.max(0, 100 - Math.min(100, Math.round(d.antigravity.h5.used_pct))) + "%";
+    $("sbBadge").className = "badge " + (d.active ? "live" : "idle");
+    $("sbBadgeTxt").textContent = d.active ? "AI LIVE" : "STANDBY";
+
+    if(d.weather) renderWeather(d.weather);
+
+    if(!browserBatt && d.phone_battery && d.phone_battery.level != null){
+      renderBattery(d.phone_battery.level, d.phone_battery.charging);
+    }
+
+    var wp = d.wake && d.wake.wallpanel;
+    if(wp && wp.view_mode){
+      if(wp.view_mode !== lastServerView){
+        lastServerView = wp.view_mode;
+        if(!(pomoRunning && currentView === "deck")){
+          manualOverride = null;
+        }
+      }
+      if(!(pomoRunning && currentView === "deck")){
+        applyView(manualOverride || wp.view_mode);
+      }
+    }
+
     var mTxt = [];
     if(d.claude.last_model) mTxt.push(d.claude.last_model);
     if(d.antigravity.last_model) mTxt.push(d.antigravity.last_model);
     $("fModels").textContent = mTxt.join(" · ");
+    updateNightVeil();
   }
 
   function renderPlans(){
@@ -729,28 +1957,63 @@ html,body{
       var on = lastData.config.agy_plan === k ? " on" : "";
       return '<button class="pbtn'+on+'" data-prov="antigravity" data-plan="'+k+'">'+k+'</button>';
     }).join("");
+    var curMode = (lastData.config && lastData.config.wallpanel_mode) || "standby";
+    var mBtns = $("modeBtns").querySelectorAll(".pbtn");
+    for(var i = 0; i < mBtns.length; i++){
+      var bm = mBtns[i].getAttribute("data-mode");
+      mBtns[i].className = "pbtn" + (bm === curMode ? " on" : "");
+    }
+    if(document.activeElement !== $("cfgCity")){
+      $("cfgCity").value = (lastData.config && lastData.config.weather_city) || "";
+    }
   }
 
-  function updatePlan(prov, plan){
-    var body = prov === "claude" ? {claude_plan: plan} : {agy_plan: plan};
+  function postConfig(body, refreshW){
     fetch("/api/config", {
       method: "POST",
       headers: {"Content-Type":"application/json"},
       body: JSON.stringify(body)
     }).then(function(){
       poll();
-      setTimeout(renderPlans, 200);
+      if(refreshW) fetchWeather(true);
+      setTimeout(renderPlans, 250);
     });
+  }
+
+  function updatePlan(prov, plan){
+    var body = prov === "claude" ? {claude_plan: plan} : {agy_plan: plan};
+    postConfig(body, false);
   }
 
   function poll(){
     fetch("/api/metrics", {cache:"no-store"})
       .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
       .then(function(d){
+        offlineStreak = 0;
+        if(macOffline){
+          macOffline = false;
+          manualOverride = null;
+        }
         render(d);
         if($("cfgModal").classList.contains("open")) renderPlans();
       })
-      .catch(function(){ $("statusDot").className = "sdot err"; });
+      .catch(function(){
+        offlineStreak++;
+        $("statusDot").className = "sdot err";
+        if(offlineStreak >= 3){
+          var wasOffline = macOffline;
+          macOffline = true;
+          $("sbBadge").className = "badge idle";
+          $("sbBadgeTxt").textContent = "OFFLINE";
+          if(!wasOffline && !(pomoRunning && currentView === "deck")){
+            manualOverride = null;
+            applyView("clock");
+          }
+          if(!lastWeatherFetch || (Date.now() - lastWeatherFetch) >= 900000){
+            fetchWeatherDirect();
+          }
+        }
+      });
   }
 
   $("openCfg").addEventListener("click", function(){
@@ -760,18 +2023,121 @@ html,body{
   $("closeCfg").addEventListener("click", function(){
     $("cfgModal").classList.remove("open");
   });
+  $("vtabAi").addEventListener("click", function(){ manualOverride = "ai"; applyView("ai"); });
+  $("vtabClock").addEventListener("click", function(){ manualOverride = "clock"; applyView("clock"); });
+  $("vtabDeck").addEventListener("click", function(){ manualOverride = "deck"; applyView("deck"); });
+  $("pomoStartBtn").addEventListener("click", function(){
+    if(pomoLeftSec === 0) pomoLeftSec = pomoTotalSec;
+    pomoRunning = !pomoRunning;
+    renderPomo();
+  });
+  $("pomoResetBtn").addEventListener("click", function(){
+    pomoRunning = false;
+    pomoLeftSec = pomoTotalSec;
+    renderPomo();
+  });
+  $("pomoPresets").addEventListener("click", function(e){
+    var b = e.target.closest(".pomo-btn");
+    if(!b) return;
+    var mins = parseInt(b.getAttribute("data-min"), 10);
+    if(!mins) return;
+    pomoRunning = false;
+    pomoTotalSec = mins * 60;
+    pomoLeftSec = pomoTotalSec;
+    pomoLabel = b.getAttribute("data-lbl") || "Tập trung";
+    $("pomoPresetTag").textContent = mins + "P";
+    var all = $("pomoPresets").querySelectorAll(".pomo-btn");
+    for(var i = 0; i < all.length; i++){
+      all[i].className = "pomo-btn num" + (all[i] === b ? " on" : "");
+    }
+    renderPomo();
+  });
+  $("deckPad").addEventListener("click", function(e){
+    var btn = e.target.closest(".dpad");
+    if(!btn) return;
+    sendMacAction(btn.getAttribute("data-act"), btn);
+  });
+  $("dockWeather").addEventListener("click", function(){
+    manualOverride = "clock";
+    applyView("clock");
+    if(!lastWeatherFetch || (Date.now() - lastWeatherFetch) > 120000) fetchWeather(false);
+  });
+  $("sbAiRow").addEventListener("click", function(){
+    manualOverride = "ai";
+    applyView("ai");
+  });
+  $("btnWRefresh").addEventListener("click", function(){
+    $("wUpdated").textContent = "...";
+    if(macOffline) fetchWeatherDirect();
+    else fetchWeather(true);
+  });
+  $("nightVeil").addEventListener("click", function(){
+    nightPeekUntil = Date.now() + 15000;
+    updateNightVeil();
+  });
+  $("saveCityBtn").addEventListener("click", function(){
+    var c = ($("cfgCity").value || "").trim();
+    postConfig({weather_city: c}, true);
+  });
   $("cfgModal").addEventListener("click", function(e){
     if(e.target === $("cfgModal")) $("cfgModal").classList.remove("open");
     var btn = e.target.closest(".pbtn");
-    if(btn) updatePlan(btn.getAttribute("data-prov"), btn.getAttribute("data-plan"));
+    if(!btn) return;
+    var mode = btn.getAttribute("data-mode");
+    if(mode){
+      manualOverride = null;
+      postConfig({wallpanel_mode: mode}, false);
+      return;
+    }
+    var prov = btn.getAttribute("data-prov");
+    if(prov) updatePlan(prov, btn.getAttribute("data-plan"));
   });
+
+  var sx = 0, sy = 0, sOn = false;
+  document.addEventListener("touchstart", function(e){
+    if($("cfgModal").classList.contains("open")) return;
+    if(e.touches && e.touches.length === 1){
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      sOn = true;
+    }
+  }, false);
+  document.addEventListener("touchend", function(e){
+    if(!sOn) return;
+    sOn = false;
+    if(!e.changedTouches || e.changedTouches.length !== 1) return;
+    var dx = e.changedTouches[0].clientX - sx;
+    var dy = e.changedTouches[0].clientY - sy;
+    if(Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5){
+      var order = ["ai", "clock", "deck"];
+      var ci = order.indexOf(currentView);
+      if(ci === -1) ci = 0;
+      var ni = dx < 0 ? (ci + 1) % 3 : (ci + 2) % 3;
+      manualOverride = order[ni];
+      applyView(manualOverride);
+    }
+  }, false);
 
   document.addEventListener("visibilitychange", function(){
-    if(!document.hidden) poll();
+    if(!document.hidden){ poll(); tickClock(); }
   });
 
+  tickClock();
+  renderPomo();
+  setInterval(tickClock, 1000);
+  initBattery();
   poll();
+  fetchWeather(false);
   setInterval(function(){ if(!document.hidden) poll(); }, 3000);
+  setInterval(function(){
+    if(document.hidden) return;
+    if(macOffline){
+      if(!lastWeatherFetch || (Date.now() - lastWeatherFetch) >= 900000) fetchWeatherDirect();
+    } else {
+      fetchWeather(false);
+    }
+  }, 300000);
+  setInterval(function(){ syncBatteryFromBrowser(false); }, 60000);
 })();
 </script>
 </body>

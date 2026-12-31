@@ -15,8 +15,13 @@ errors = []
 
 if re.search(r"backdrop-filter\s*:", html):
     errors.append("Forbidden GPU-heavy property found: backdrop-filter")
-if re.search(r"https?://", html):
-    errors.append("External CDN/URL reference found inside index.html (must be 100% offline/local)")
+urls = re.findall(r"https?://[^\s\"'<>)]+", html)
+bad_urls = [
+    u for u in urls
+    if not (u.startswith("https://api.open-meteo.com/") or u.startswith("https://air-quality-api.open-meteo.com/"))
+]
+if bad_urls:
+    errors.append(f"External CDN/URL reference found inside index.html: {sorted(set(bad_urls))}")
 
 # Check CSS outside :root for raw hex colors (allow inside SVG stroke/fill or :root)
 style_m = re.search(r"<style>(.*?)</style>", html, re.S)
@@ -38,7 +43,7 @@ echo "=== 2. Health Check ==="
 curl -sf "http://127.0.0.1:${PORT}/api/health" >/dev/null && echo "PASS: Server healthy on :${PORT}"
 
 if command -v adb >/dev/null 2>&1 && adb get-state >/dev/null 2>&1; then
-  echo "=== 3. Reloading & Capturing vivo V2134 Render ==="
+  echo "=== 3. Reloading & Capturing Android Render ==="
   adb reverse "tcp:${PORT}" "tcp:${PORT}" >/dev/null 2>&1 || true
   adb shell "svc power stayon usb && input keyevent KEYCODE_WAKEUP && am force-stop acr.browser.lightning && am start -a android.intent.action.VIEW -d http://127.0.0.1:${PORT}" >/dev/null
   sleep 1.5

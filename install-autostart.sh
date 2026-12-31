@@ -4,10 +4,11 @@ set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 PORT="${PORT:-8787}"
 PYTHON_BIN="$(command -v python3)"
-LABEL="com.local.ai-token-dashboard"
+LABEL="com.local.android-desk-hub"
 PLIST_DIR="${HOME}/Library/LaunchAgents"
 PLIST_PATH="${PLIST_DIR}/${LABEL}.plist"
-LOG_PATH="${HOME}/Library/Logs/ai-token-dashboard.log"
+LEGACY_PLIST="${PLIST_DIR}/com.local.ai-token-dashboard.plist"
+LOG_PATH="${HOME}/Library/Logs/android-desk-hub.log"
 UID_NUM="$(id -u)"
 
 if [[ -z "${PYTHON_BIN}" ]]; then
@@ -60,6 +61,12 @@ cat > "${PLIST_PATH}" <<EOF
 </dict>
 </plist>
 EOF
+
+# Clean up legacy LaunchAgent if upgrading
+if [[ -f "${LEGACY_PLIST}" ]]; then
+  launchctl bootout "gui/${UID_NUM}" "${LEGACY_PLIST}" 2>/dev/null || true
+  rm -f "${LEGACY_PLIST}"
+fi
 
 # Reload cleanly if already installed
 launchctl bootout "gui/${UID_NUM}" "${PLIST_PATH}" 2>/dev/null || true
