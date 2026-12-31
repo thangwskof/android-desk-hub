@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070B">
+<title>AI Quota Monitor</title>
+<style>
+:root{
+  /* Carbon 2px-64px Spacing Scale */
+  --sp-1:2px;
+  --sp-2:4px;
+  --sp-3:8px;
+  --sp-4:12px;
+  --sp-5:16px;
+  --sp-6:24px;
+  --sp-7:32px;
+  --sp-8:40px;
+  --sp-9:48px;
+  --sp-10:64px;
+
+  /* Apple HIG Concentric Border Radii */
+  --r-xs:4px;
+  --r-sm:8px;
+  --r-md:12px;
+  --r-lg:16px;
+  --r-pill:999px;
+
+  /* Carbon Dark Surface Layering */
+  --bg-canvas:#05070B;
+  --bg-surface-1:#0C111B;
+  --bg-surface-2:#121A28;
+  --bg-surface-3:#1A2436;
+  --bg-overlay:rgba(5,7,11,0.88);
+  --bg-claude-glow:radial-gradient(120% 70% at 15% 0%,rgba(245,158,11,0.12),rgba(12,17,27,0) 65%);
+  --bg-agy-glow:radial-gradient(120% 70% at 15% 0%,rgba(56,189,248,0.12),rgba(12,17,27,0) 65%);
+
+  /* Fluent 2 Hairline Strokes & Top Rim */
+  --stroke-hairline:1px;
+  --border-subtle:rgba(148,163,184,0.14);
+  --border-inner:rgba(148,163,184,0.09);
+  --highlight-top:inset 0 1px 0 rgba(255,255,255,0.06);
+
+  /* Typography & Contrast */
+  --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,sans-serif;
+  --fg-primary:#F8FAFC;
+  --fg-secondary:#CBD5E1;
+  --fg-muted:#7C8EA8;
+
+  /* Brand & Semantic States */
+  --accent-claude:#F59E0B;
+  --accent-claude-soft:rgba(245,158,11,0.14);
+  --accent-agy:#38BDF8;
+  --accent-agy-soft:rgba(56,189,248,0.14);
+  --state-ok:#10B981;
+  --state-ok-soft:rgba(16,185,129,0.16);
+  --state-warn:#F59E0B;
+  --state-warn-soft:rgba(245,158,11,0.16);
+  --state-danger:#F43F5E;
+  --state-danger-soft:rgba(244,63,94,0.16);
+  --state-idle-soft:rgba(124,142,168,0.15);
+
+  /* Type Scale */
+  --fs-xs:10px;
+  --fs-sm:11px;
+  --fs-body:12px;
+  --fs-title:14px;
+  --fs-hero:clamp(22px,3.8vw,28px);
+
+  /* Component Geometry */
+  --dock-height:28px;
+  --header-height:28px;
+  --gauge-size:clamp(100px,40vh,136px);
+  --safe-top-offset:var(--sp-6);
+}
+
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+
+html,body{
+  width:100%;
+  min-height:calc(100vh + var(--sp-10));
+  overflow-x:hidden;
+  overflow-y:auto;
+  background:var(--bg-canvas);
+  color:var(--fg-primary);
+  font-family:var(--font-sans);
+  user-select:none;
+}
+::-webkit-scrollbar{display:none}
+.num{font-variant-numeric:tabular-nums}
+
+/* Single-Screen Cockpit Container */
+.app{
+  position:fixed;
+  inset:0;
+  width:100%;
+  height:100%;
+  padding:var(--safe-top-offset) var(--sp-4) var(--sp-4);
+  display:grid;
+  grid-template-rows:minmax(0,1fr) var(--dock-height);
+  gap:var(--sp-3);
+}
+
+/* Primary 2-Column Symmetry Grid */
+.grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:var(--sp-4);
+  min-height:0;
+}
+
+/* Provider Card (Layer 01) */
+.pcard{
+  background-color:var(--bg-surface-1);
+  border:var(--stroke-hairline) solid var(--border-subtle);
+  border-radius:var(--r-lg);
+  box-shadow:var(--highlight-top);
+  padding:var(--sp-4);
+  display:grid;
+  grid-template-rows:var(--header-height) minmax(0,1fr);
+  gap:var(--sp-3);
+  min-height:0;
+  overflow:hidden;
+}
+.pcard.claude{background-image:var(--bg-claude-glow)}
+.pcard.agy{background-image:var(--bg-agy-glow)}
+
+/* Card Header */
+.phead{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:var(--sp-3);
+}
+.pbrand{
+  display:flex;
+  align-items:center;
+  gap:var(--sp-3);
+  min-width:0;
+}
+.picon{
+  width:24px;
+  height:24px;
+  border-radius:var(--r-sm);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-shrink:0;
+}
+.picon.claude{background:var(--accent-claude-soft);color:var(--accent-claude)}
+.picon.agy{background:var(--accent-agy-soft);color:var(--accent-agy)}
+.picon svg{width:14px;height:14px;display:block}
+.pname{
+  font-size:var(--fs-title);
+  font-weight:800;
+  letter-spacing:0.5px;
+  color:var(--fg-primary);
+  white-space:nowrap;
+}
+.psource{
+  font-size:var(--fs-xs);
+  font-weight:700;
+  color:var(--fg-secondary);
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  padding:var(--sp-1) var(--sp-3);
+  border-radius:var(--r-pill);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.badge{
+  font-size:var(--fs-xs);
+  font-weight:800;
+  letter-spacing:0.5px;
+  text-transform:uppercase;
+  padding:var(--sp-1) var(--sp-3);
+  border-radius:var(--r-pill);
+  display:inline-flex;
+  align-items:center;
+  gap:var(--sp-2);
+  flex-shrink:0;
+}
+.badge.live{background:var(--state-ok-soft);color:var(--state-ok)}
+.badge.idle{background:var(--state-idle-soft);color:var(--fg-muted)}
+.bdot{
+  width:6px;
+  height:6px;
+  border-radius:var(--r-pill);
+  background:currentColor;
+}
+
+/* Dual Side-by-Side Radial Gauges inside Each Card */
+.wells{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:var(--sp-3);
+  min-height:0;
+}
+
+/* Metric Well (Layer 02 — Concentric Radius --r-md inside --r-lg) */
+.well{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-md);
+  padding:var(--sp-3);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:space-between;
+  min-height:0;
+}
+.w-top{
+  width:100%;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:var(--sp-2);
+}
+.w-title{
+  font-size:var(--fs-xs);
+  font-weight:800;
+  letter-spacing:0.6px;
+  text-transform:uppercase;
+  color:var(--fg-muted);
+}
+.w-tag{
+  font-size:var(--fs-xs);
+  font-weight:700;
+  color:var(--fg-secondary);
+}
+
+/* Precision SVG Radial Ring */
+.ring-wrap{
+  position:relative;
+  width:var(--gauge-size);
+  height:var(--gauge-size);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-shrink:0;
+}
+.ring-svg{
+  width:100%;
+  height:100%;
+  display:block;
+}
+.ring-track{
+  fill:none;
+  stroke:var(--bg-surface-3);
+  stroke-width:8;
+  stroke-linecap:round;
+}
+.ring-arc{
+  fill:none;
+  stroke-width:8;
+  stroke-linecap:round;
+  transition:stroke-dashoffset 0.4s ease,stroke 0.3s ease;
+}
+.ring-center{
+  position:absolute;
+  inset:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  text-align:center;
+  padding-top:var(--sp-2);
+}
+.ring-val{
+  font-size:var(--fs-hero);
+  font-weight:800;
+  line-height:1;
+  letter-spacing:-0.6px;
+  color:var(--fg-primary);
+}
+.ring-sub{
+  margin-top:var(--sp-1);
+  font-size:var(--fs-xs);
+  font-weight:700;
+  letter-spacing:0.5px;
+  text-transform:uppercase;
+  color:var(--fg-muted);
+}
+
+/* Well Footer Metadata */
+.w-foot{
+  width:100%;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:var(--sp-1);
+}
+.w-used{
+  font-size:var(--fs-sm);
+  font-weight:700;
+  color:var(--fg-secondary);
+}
+.w-reset{
+  font-size:var(--fs-xs);
+  font-weight:600;
+  color:var(--fg-muted);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  max-width:100%;
+}
+
+/* Bottom Telemetry Dock */
+.dock{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:var(--sp-3);
+  padding:0 var(--sp-2);
+  font-size:var(--fs-sm);
+  color:var(--fg-muted);
+}
+.dock-left,.dock-right{
+  display:flex;
+  align-items:center;
+  gap:var(--sp-3);
+  min-width:0;
+}
+.sdot{
+  width:8px;
+  height:8px;
+  border-radius:var(--r-pill);
+  background:var(--state-ok);
+  flex-shrink:0;
+}
+.sdot.idle{background:var(--fg-muted)}
+.sdot.err{background:var(--state-danger)}
+.dock b{color:var(--fg-primary);font-weight:700}
+.dock-models{
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.cfg-btn{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-subtle);
+  color:var(--fg-primary);
+  padding:var(--sp-2) var(--sp-3);
+  border-radius:var(--r-sm);
+  font-size:var(--fs-sm);
+  font-weight:700;
+  cursor:pointer;
+  flex-shrink:0;
+}
+
+/* Settings Modal (Layer 01 Overlay) */
+.modal{
+  position:fixed;
+  inset:0;
+  background:var(--bg-overlay);
+  display:none;
+  align-items:center;
+  justify-content:center;
+  padding:var(--sp-5);
+  z-index:50;
+}
+.modal.open{display:flex}
+.mcard{
+  background:var(--bg-surface-1);
+  border:var(--stroke-hairline) solid var(--border-subtle);
+  border-radius:var(--r-lg);
+  box-shadow:var(--highlight-top);
+  padding:var(--sp-5);
+  width:100%;
+  max-width:520px;
+}
+.mhead{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:var(--sp-4);
+}
+.mtitle{
+  font-size:var(--fs-title);
+  font-weight:800;
+  color:var(--fg-primary);
+}
+.mclose{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  color:var(--fg-secondary);
+  width:var(--header-height);
+  height:var(--header-height);
+  border-radius:var(--r-sm);
+  font-size:var(--fs-body);
+  font-weight:700;
+  cursor:pointer;
+}
+.mgrid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:var(--sp-4);
+  margin-bottom:var(--sp-4);
+}
+.msec{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-md);
+  padding:var(--sp-4);
+}
+.msec h4{
+  font-size:var(--fs-body);
+  font-weight:800;
+  margin-bottom:var(--sp-3);
+}
+.msec h4.c{color:var(--accent-claude)}
+.msec h4.a{color:var(--accent-agy)}
+.pbtns{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+.pbtn{
+  background:var(--bg-surface-3);
+  border:var(--stroke-hairline) solid var(--border-subtle);
+  color:var(--fg-secondary);
+  padding:var(--sp-2) var(--sp-3);
+  border-radius:var(--r-sm);
+  font-size:var(--fs-sm);
+  font-weight:700;
+  cursor:pointer;
+}
+.pbtn.on{
+  border-color:var(--state-ok);
+  color:var(--state-ok);
+  background:var(--state-ok-soft);
+}
+.mnote{
+  font-size:var(--fs-xs);
+  color:var(--fg-muted);
+  line-height:1.45;
+}
+
+/* M3 Breakpoint: Expanded / Desktop (>= 840px) */
+@media (min-width: 840px) and (min-height: 460px){
+  :root{
+    --safe-top-offset:var(--sp-6);
+    --gauge-size:clamp(132px,26vh,184px);
+    --fs-hero:clamp(28px,3.2vw,38px);
+  }
+  .app{
+    max-width:1120px;
+    margin:0 auto;
+    padding:var(--sp-6);
+    gap:var(--sp-5);
+  }
+  .grid{gap:var(--sp-5)}
+  .pcard{padding:var(--sp-5);gap:var(--sp-4)}
+  .wells{gap:var(--sp-4)}
+  .well{padding:var(--sp-5)}
+}
+
+/* M3 Breakpoint: Compact Mobile Portrait (< 600px) */
+@media (max-width: 599px){
+  :root{
+    --safe-top-offset:var(--sp-4);
+    --gauge-size:112px;
+  }
+  .app{
+    position:relative;
+    height:auto;
+    min-height:100vh;
+    padding:var(--sp-4);
+  }
+  .grid{grid-template-columns:1fr;gap:var(--sp-4)}
+  .mgrid{grid-template-columns:1fr}
+  .dock{flex-wrap:wrap;height:auto}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="grid">
+    <!-- CLAUDE PANEL -->
+    <section class="pcard claude" aria-label="Claude Quota">
+      <header class="phead">
+        <div class="pbrand">
+          <div class="picon claude" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>
+          </div>
+          <span class="pname">CLAUDE</span>
+          <span class="psource" id="cPlan">--</span>
+        </div>
+        <span class="badge idle" id="cBadge"><span class="bdot"></span><span id="cBadgeTxt">IDLE</span></span>
+      </header>
+
+      <div class="wells">
+        <div class="well">
+          <div class="w-top">
+            <span class="w-title">5 Giờ</span>
+            <span class="w-tag num" id="c5Tag">5H</span>
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="c5Arc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="c5Rem">--%</span>
+              <span class="ring-sub">Còn trống</span>
+            </div>
+          </div>
+          <div class="w-foot num">
+            <span class="w-used" id="c5Used">Đã dùng --%</span>
+            <span class="w-reset" id="c5Reset">--</span>
+          </div>
+        </div>
+
+        <div class="well">
+          <div class="w-top">
+            <span class="w-title">Tuần</span>
+            <span class="w-tag num" id="cWTag">7D</span>
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="cWArc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="cWRem">--%</span>
+              <span class="ring-sub">Còn trống</span>
+            </div>
+          </div>
+          <div class="w-foot num">
+            <span class="w-used" id="cWUsed">Đã dùng --%</span>
+            <span class="w-reset" id="cWReset">--</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANTIGRAVITY PANEL -->
+    <section class="pcard agy" aria-label="Antigravity Quota">
+      <header class="phead">
+        <div class="pbrand">
+          <div class="picon agy" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+          </div>
+          <span class="pname">ANTIGRAVITY</span>
+          <span class="psource" id="aPlan">--</span>
+        </div>
+        <span class="badge idle" id="aBadge"><span class="bdot"></span><span id="aBadgeTxt">IDLE</span></span>
+      </header>
+
+      <div class="wells">
+        <div class="well">
+          <div class="w-top">
+            <span class="w-title">5 Giờ</span>
+            <span class="w-tag num" id="a5Tag">5H</span>
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="a5Arc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="a5Rem">--%</span>
+              <span class="ring-sub">Còn trống</span>
+            </div>
+          </div>
+          <div class="w-foot num">
+            <span class="w-used" id="a5Used">Đã dùng --%</span>
+            <span class="w-reset" id="a5Reset">--</span>
+          </div>
+        </div>
+
+        <div class="well">
+          <div class="w-top">
+            <span class="w-title">Tuần</span>
+            <span class="w-tag num" id="aWTag">7D</span>
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="aWArc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="aWRem">--%</span>
+              <span class="ring-sub">Còn trống</span>
+            </div>
+          </div>
+          <div class="w-foot num">
+            <span class="w-used" id="aWUsed">Đã dùng --%</span>
+            <span class="w-reset" id="aWReset">--</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Integrated Bottom Telemetry Dock -->
+  <footer class="dock num">
+    <div class="dock-left">
+      <span id="statusDot" class="sdot idle"></span>
+      <span>Hôm nay <b id="fToday">--</b></span>
+      <span>·</span>
+      <span>Tốc độ <b id="fBurn">--/p</b></span>
+      <span>·</span>
+      <span id="clock">--:--:--</span>
+    </div>
+    <div class="dock-right">
+      <span class="dock-models" id="fModels"></span>
+      <button class="cfg-btn" id="openCfg">⚙ Gói</button>
+    </div>
+  </footer>
+</div>
+
+<!-- Plan Selector Modal -->
+<div class="modal" id="cfgModal">
+  <div class="mcard">
+    <div class="mhead">
+      <span class="mtitle">Cấu hình gói hạn mức (5H &amp; Weekly)</span>
+      <button class="mclose" id="closeCfg" aria-label="Đóng">✕</button>
+    </div>
+    <div class="mgrid">
+      <div class="msec">
+        <h4 class="c">Claude</h4>
+        <div class="pbtns" id="claudePlans"></div>
+      </div>
+      <div class="msec">
+        <h4 class="a">Antigravity</h4>
+        <div class="pbtns" id="agyPlans"></div>
+      </div>
+    </div>
+    <div class="mnote">
+      Claude lấy % thật trực tiếp từ Claude Desktop (plan-usage-history.json). Antigravity tính theo token quy đổi từ log cục bộ trên Mac.
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var lastData = null;
+  var ARC_LEN = 207.35; /* 270 deg of radius 44: 2 * pi * 44 * 0.75 */
+  var css = getComputedStyle(document.documentElement);
+  var COL_OK = css.getPropertyValue("--state-ok").trim();
+  var COL_WARN = css.getPropertyValue("--state-warn").trim();
+  var COL_DANGER = css.getPropertyValue("--state-danger").trim();
+  var COL_CLAUDE = css.getPropertyValue("--accent-claude").trim();
+  var COL_AGY = css.getPropertyValue("--accent-agy").trim();
+
+  function fmt(n){
+    if(n == null || isNaN(n)) return "0";
+    if(n >= 1e9) return (n/1e9).toFixed(2) + "B";
+    if(n >= 1e6) return (n/1e6).toFixed(1) + "M";
+    if(n >= 1e3) return (n/1e3).toFixed(0) + "K";
+    return String(Math.round(n));
+  }
+
+  function fmtCountdown(sec, isWeekly){
+    if(!sec || sec <= 0) return isWeekly ? "Trống 100%" : "Sẵn sàng";
+    var d = Math.floor(sec / 86400);
+    var h = Math.floor((sec % 86400) / 3600);
+    var m = Math.floor((sec % 3600) / 60);
+    if(d > 0) return "Reset " + d + "n " + h + "g";
+    if(h > 0) return "Reset " + h + "g " + (m < 10 ? "0" : "") + m + "p";
+    return "Reset " + m + "p";
+  }
+
+  function fmtAge(sec){
+    if(sec < 60) return "VỪA XONG";
+    if(sec < 3600) return Math.floor(sec/60) + "P";
+    if(sec < 86400) return Math.floor(sec/3600) + "G";
+    return Math.floor(sec/86400) + "N";
+  }
+
+  function gaugeColor(remPct, brandColor){
+    if(remPct <= 15) return COL_DANGER;
+    if(remPct <= 35) return COL_WARN;
+    return brandColor;
+  }
+
+  function setGauge(arcEl, remEl, usedEl, resetEl, win, brandColor, isWeekly){
+    var uInt = Math.min(100, Math.max(0, Math.round(win.used_pct)));
+    var rInt = 100 - uInt;
+    var offset = ARC_LEN * (1 - (rInt / 100));
+    var strokeCol = gaugeColor(rInt, brandColor);
+
+    arcEl.style.strokeDasharray = ARC_LEN.toFixed(2);
+    arcEl.style.strokeDashoffset = offset.toFixed(2);
+    arcEl.style.stroke = strokeCol;
+
+    remEl.textContent = rInt + "%";
+    remEl.style.color = rInt <= 15 ? COL_DANGER : (rInt <= 35 ? COL_WARN : "");
+    usedEl.textContent = "Đã dùng " + uInt + "%";
+    resetEl.textContent = fmtCountdown(win.reset_in_sec, isWeekly);
+  }
+
+  function renderProvider(prefix, p, brandColor){
+    $(prefix + "Plan").textContent = p.official ? p.synced_label : p.plan;
+    var badge = $(prefix + "Badge");
+    var bTxt = $(prefix + "BadgeTxt");
+    bTxt.textContent = p.active ? "LIVE" : (p.last_ts ? fmtAge(Math.max(0, Math.floor(Date.now()/1000 - p.last_ts))) : "IDLE");
+    badge.className = "badge " + (p.active ? "live" : "idle");
+
+    setGauge($(prefix + "5Arc"), $(prefix + "5Rem"), $(prefix + "5Used"), $(prefix + "5Reset"), p.h5, brandColor, false);
+    setGauge($(prefix + "WArc"), $(prefix + "WRem"), $(prefix + "WUsed"), $(prefix + "WReset"), p.weekly, brandColor, true);
+
+    $(prefix + "5Tag").textContent = p.official ? "SERVER" : (p.h5.turns + "L");
+    $(prefix + "WTag").textContent = p.official ? "SERVER" : (p.weekly.turns + "L");
+  }
+
+  function render(d){
+    lastData = d;
+    $("statusDot").className = "sdot " + (d.active ? "" : "idle");
+    $("clock").textContent = d.updated_at;
+    $("fToday").textContent = fmt(d.today_total);
+    $("fBurn").textContent = fmt(d.burn_rate_tpm) + "/p";
+
+    renderProvider("c", d.claude, COL_CLAUDE);
+    renderProvider("a", d.antigravity, COL_AGY);
+
+    var mTxt = [];
+    if(d.claude.last_model) mTxt.push(d.claude.last_model);
+    if(d.antigravity.last_model) mTxt.push(d.antigravity.last_model);
+    $("fModels").textContent = mTxt.join(" · ");
+  }
+
+  function renderPlans(){
+    if(!lastData || !lastData.presets) return;
+    $("claudePlans").innerHTML = Object.keys(lastData.presets.claude).map(function(k){
+      var on = lastData.config.claude_plan === k ? " on" : "";
+      return '<button class="pbtn'+on+'" data-prov="claude" data-plan="'+k+'">'+k+'</button>';
+    }).join("");
+    $("agyPlans").innerHTML = Object.keys(lastData.presets.antigravity).map(function(k){
+      var on = lastData.config.agy_plan === k ? " on" : "";
+      return '<button class="pbtn'+on+'" data-prov="antigravity" data-plan="'+k+'">'+k+'</button>';
+    }).join("");
+  }
+
+  function updatePlan(prov, plan){
+    var body = prov === "claude" ? {claude_plan: plan} : {agy_plan: plan};
+    fetch("/api/config", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(body)
+    }).then(function(){
+      poll();
+      setTimeout(renderPlans, 200);
+    });
+  }
+
+  function poll(){
+    fetch("/api/metrics", {cache:"no-store"})
+      .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function(d){
+        render(d);
+        if($("cfgModal").classList.contains("open")) renderPlans();
+      })
+      .catch(function(){ $("statusDot").className = "sdot err"; });
+  }
+
+  $("openCfg").addEventListener("click", function(){
+    renderPlans();
+    $("cfgModal").classList.add("open");
+  });
+  $("closeCfg").addEventListener("click", function(){
+    $("cfgModal").classList.remove("open");
+  });
+  $("cfgModal").addEventListener("click", function(e){
+    if(e.target === $("cfgModal")) $("cfgModal").classList.remove("open");
+    var btn = e.target.closest(".pbtn");
+    if(btn) updatePlan(btn.getAttribute("data-prov"), btn.getAttribute("data-plan"));
+  });
+
+  document.addEventListener("visibilitychange", function(){
+    if(!document.hidden) poll();
+  });
+
+  poll();
+  setInterval(function(){ if(!document.hidden) poll(); }, 3000);
+})();
+</script>
+</body>
+</html>
