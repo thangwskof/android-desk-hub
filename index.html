@@ -148,10 +148,10 @@ html,body{
   gap:var(--sp-4);
   min-height:0;
 }
-.app.mode-clock .grid{display:none}
+.app.mode-clock .grid,.app.mode-clock .deck-grid,.app.mode-clock .sys-grid{display:none}
 .app.mode-clock .standby-grid{display:grid}
 
-/* Screen 3: Pomodoro + Mac Stream Deck */
+/* Screen 3: Pomodoro + Host Stream Deck */
 .deck-grid{
   display:none;
   grid-template-columns:1fr 1fr;
@@ -159,8 +159,99 @@ html,body{
   gap:var(--sp-4);
   min-height:0;
 }
-.app.mode-deck .grid,.app.mode-deck .standby-grid{display:none}
+.app.mode-deck .grid,.app.mode-deck .standby-grid,.app.mode-deck .sys-grid{display:none}
 .app.mode-deck .deck-grid{display:grid}
+
+/* Screen 4: System Monitor (CPU / RAM / Disk / Battery) */
+.sys-grid{
+  display:none;
+  grid-template-columns:1fr 1fr;
+  grid-gap:var(--sp-4);
+  gap:var(--sp-4);
+  min-height:0;
+}
+.app.mode-sys .grid,.app.mode-sys .standby-grid,.app.mode-sys .deck-grid{display:none}
+.app.mode-sys .sys-grid{display:grid}
+
+.pomo-streak.hot{
+  background:var(--state-ok-soft);
+  border-color:var(--state-ok);
+  color:var(--state-ok);
+}
+
+.deck-body{
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+}
+.media-bar{
+  background:var(--bg-surface-2);
+  border:var(--stroke-hairline) solid var(--border-inner);
+  border-radius:var(--r-md);
+  padding:var(--sp-2) var(--sp-3);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:var(--sp-3);
+  flex-shrink:0;
+  min-width:0;
+}
+.media-info{
+  display:flex;
+  align-items:center;
+  min-width:0;
+  flex:1;
+  margin-right:var(--sp-2);
+}
+.media-ic{
+  width:var(--sp-6);
+  height:var(--sp-6);
+  border-radius:var(--r-sm);
+  background:var(--accent-agy-soft);
+  color:var(--accent-agy);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-shrink:0;
+  margin-right:var(--sp-2);
+}
+.media-ic svg{width:13px;height:13px;display:block}
+.media-title{
+  font-size:var(--fs-xs);
+  font-weight:700;
+  color:var(--fg-secondary);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.media-btns{
+  display:flex;
+  align-items:center;
+  flex-shrink:0;
+}
+.media-btns > * + *{margin-left:var(--sp-2)}
+.mbtn{
+  background:var(--bg-surface-3);
+  border:var(--stroke-hairline) solid var(--border-subtle);
+  color:var(--fg-primary);
+  width:var(--sp-7);
+  height:var(--header-height);
+  border-radius:var(--r-sm);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+}
+.mbtn.play{
+  background:var(--accent-claude-soft);
+  border-color:var(--accent-claude);
+  color:var(--accent-claude);
+}
+.mbtn:active,.mbtn.busy{
+  border-color:var(--accent-agy);
+  color:var(--accent-agy);
+}
+.mbtn svg{width:14px;height:14px;display:block}
 
 .pomo-body{
   display:flex;
@@ -213,6 +304,7 @@ html,body{
 }
 
 .deck-pad{
+  flex:1;
   display:grid;
   grid-template-columns:repeat(3,minmax(0,1fr));
   grid-template-rows:1fr 1fr;
@@ -320,6 +412,17 @@ html,body{
   font-weight:700;
   color:var(--accent-claude);
   letter-spacing:0.3px;
+}
+.sb-tet{
+  margin-top:var(--sp-2);
+  font-size:var(--fs-xs);
+  font-weight:800;
+  color:var(--state-ok);
+  background:var(--state-ok-soft);
+  padding:var(--sp-1) var(--sp-3);
+  border-radius:var(--r-pill);
+  letter-spacing:0.3px;
+  white-space:nowrap;
 }
 .sb-ai-row{
   display:grid;
@@ -928,7 +1031,7 @@ html,body{
     grid-gap:var(--sp-5);
     gap:var(--sp-5);
   }
-  .grid,.standby-grid,.deck-grid{grid-gap:var(--sp-5);gap:var(--sp-5)}
+  .grid,.standby-grid,.deck-grid,.sys-grid{grid-gap:var(--sp-5);gap:var(--sp-5)}
   .pcard{padding:var(--sp-5);grid-gap:var(--sp-4);gap:var(--sp-4)}
   .wells{grid-gap:var(--sp-4);gap:var(--sp-4)}
   .well,.clock-well,.pomo-well{padding:var(--sp-5)}
@@ -950,7 +1053,7 @@ html,body{
     min-height:100vh;
     padding:var(--sp-4);
   }
-  .grid,.standby-grid,.deck-grid{grid-template-columns:1fr;grid-gap:var(--sp-4);gap:var(--sp-4)}
+  .grid,.standby-grid,.deck-grid,.sys-grid{grid-template-columns:1fr;grid-gap:var(--sp-4);gap:var(--sp-4)}
   .mgrid{grid-template-columns:1fr}
   .dock{flex-wrap:wrap;height:auto}
 }
@@ -1098,6 +1201,7 @@ html,body{
           </div>
           <div class="sb-date num" id="sbDate">--</div>
           <div class="sb-lunar num" id="sbLunar">--</div>
+          <div class="sb-tet num" id="sbTet"></div>
         </div>
         <div class="sb-ai-row" id="sbAiRow" title="Chạm để xem AI Quota">
           <div class="sb-mini c num"><span>CLAUDE 5H</span><b id="sbClaude">--%</b></div>
@@ -1149,6 +1253,7 @@ html,body{
           </div>
           <span class="pname">POMODORO</span>
           <span class="psource num" id="pomoPresetTag">25P</span>
+          <span class="psource pomo-streak num" id="pomoStreak">🍅 0</span>
         </div>
         <span class="badge idle" id="pomoBadge"><span class="bdot"></span><span id="pomoBadgeTxt">SẴN SÀNG</span></span>
       </header>
@@ -1191,7 +1296,19 @@ html,body{
         <span class="psource" id="deckStatus">Sẵn sàng</span>
       </header>
 
-      <div class="deck-pad" id="deckPad">
+      <div class="deck-body">
+        <div class="media-bar">
+          <div class="media-info">
+            <span class="media-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+            <span class="media-title" id="nowPlaying">Nhạc · Sẵn sàng</span>
+          </div>
+          <div class="media-btns" id="mediaBtns">
+            <button class="mbtn" type="button" data-act="media_prev" aria-label="Bài trước"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+            <button class="mbtn play" type="button" data-act="media_play" aria-label="Phát / Tạm dừng"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+            <button class="mbtn" type="button" data-act="media_next" aria-label="Bài tiếp"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg></button>
+          </div>
+        </div>
+        <div class="deck-pad" id="deckPad">
         <button class="dpad" type="button" data-act="mute">
           <span class="dpad-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg></span>
           <span class="dpad-lbl">Tắt tiếng</span>
@@ -1216,6 +1333,124 @@ html,body{
           <span class="dpad-ic agy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></span>
           <span class="dpad-lbl">Tắt màn</span>
         </button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- SCREEN 4: HOST SYSTEM MONITOR (CPU / RAM / DISK / BATTERY) -->
+  <div class="sys-grid" aria-label="System Monitor">
+    <section class="pcard agy" aria-label="CPU and RAM">
+      <header class="phead">
+        <div class="pbrand">
+          <div class="picon agy" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
+          </div>
+          <span class="pname">HIỆU NĂNG</span>
+          <span class="psource num" id="sysOsTag">--</span>
+        </div>
+        <span class="badge idle" id="sysBadge"><span class="bdot"></span><span id="sysBadgeTxt">OFFLINE</span></span>
+      </header>
+
+      <div class="wells">
+        <div class="well">
+          <div class="w-top">
+            <span class="w-title">CPU</span>
+            <span class="w-tag num" id="sysCoresTag">--C</span>
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="sCpuArc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="sCpuVal">--%</span>
+              <span class="ring-sub">Đã dùng</span>
+            </div>
+          </div>
+          <div class="w-foot num">
+            <span class="w-used" id="sCpuFoot1">-- nhân</span>
+            <span class="w-reset" id="sCpuFoot2">Load --</span>
+          </div>
+        </div>
+
+        <div class="well">
+          <div class="w-top">
+            <span class="w-title">RAM</span>
+            <span class="w-tag num" id="sysRamTag">-- GB</span>
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="sRamArc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="sRamVal">--%</span>
+              <span class="ring-sub">Đã dùng</span>
+            </div>
+          </div>
+          <div class="w-foot num">
+            <span class="w-used" id="sRamFoot1">-- / -- GB</span>
+            <span class="w-reset" id="sRamFoot2">Trống -- GB</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="pcard claude" aria-label="Disk and Battery">
+      <header class="phead">
+        <div class="pbrand">
+          <div class="picon claude" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h18M7 17h2"/></svg>
+          </div>
+          <span class="pname">THIẾT BỊ</span>
+          <span class="psource" id="sysHostTag">--</span>
+        </div>
+        <span class="psource num" id="sysUpTag">UP --</span>
+      </header>
+
+      <div class="wells">
+        <div class="well">
+          <div class="w-top">
+            <span class="w-title">Ổ đĩa</span>
+            <span class="w-tag num" id="sysDiskTag">-- GB</span>
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="sDiskArc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="sDiskVal">--%</span>
+              <span class="ring-sub">Đã dùng</span>
+            </div>
+          </div>
+          <div class="w-foot num">
+            <span class="w-used" id="sDiskFoot1">Còn -- GB</span>
+            <span class="w-reset" id="sDiskFoot2">Tổng -- GB</span>
+          </div>
+        </div>
+
+        <div class="well">
+          <div class="w-top">
+            <span class="w-title">Pin máy</span>
+            <span class="w-tag num" id="sysBattTag">AC</span>
+          </div>
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 120 120">
+              <path class="ring-track" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+              <path class="ring-arc" id="sBattArc" d="M 28.9 91.1 A 44 44 0 1 1 91.1 91.1"/>
+            </svg>
+            <div class="ring-center">
+              <span class="ring-val num" id="sBattVal">--%</span>
+              <span class="ring-sub" id="sBattSub">Pin máy</span>
+            </div>
+          </div>
+          <div class="w-foot num">
+            <span class="w-used" id="sBattFoot1">--</span>
+            <span class="w-reset" id="sBattFoot2">Uptime --</span>
+          </div>
+        </div>
       </div>
     </section>
   </div>
@@ -1227,6 +1462,7 @@ html,body{
       <button class="cfg-btn vtab on" id="vtabAi" data-view="ai" type="button">AI</button>
       <button class="cfg-btn vtab" id="vtabClock" data-view="clock" type="button">Đồng hồ</button>
       <button class="cfg-btn vtab" id="vtabDeck" data-view="deck" type="button">Deck</button>
+      <button class="cfg-btn vtab" id="vtabSys" data-view="sys" type="button">Máy</button>
       <button class="cfg-btn" id="openCfg" type="button" aria-label="Cài đặt">⚙</button>
       <span class="dock-today">Hôm nay <b id="fToday">--</b></span>
       <span class="dock-burn">· Tốc độ <b id="fBurn">--/p</b></span>
@@ -1500,10 +1736,43 @@ html,body{
 
   var lunarCacheKey = "";
   var lunarCacheText = "";
+  var tetCacheKey = "";
+  var tetCacheText = "";
   var pomoTotalSec = 1500;
   var pomoLeftSec = 1500;
   var pomoRunning = false;
   var pomoLabel = "Tập trung";
+
+  function todayDateKey(){
+    var d = new Date();
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+
+  function loadPomoStreak(){
+    try{
+      var raw = window.localStorage.getItem("adh_pomo_streak");
+      if(!raw) return 0;
+      var parsed = JSON.parse(raw);
+      if(parsed && parsed.day === todayDateKey()){
+        return Math.max(0, parseInt(parsed.count, 10) || 0);
+      }
+    }catch(e){}
+    return 0;
+  }
+
+  function savePomoStreak(count){
+    try{
+      window.localStorage.setItem("adh_pomo_streak", JSON.stringify({day: todayDateKey(), count: count}));
+    }catch(e){}
+  }
+
+  function renderPomoStreak(){
+    var el = $("pomoStreak");
+    if(!el) return;
+    var n = loadPomoStreak();
+    el.textContent = n > 0 ? "🍅 ×" + n : "🍅 0";
+    el.className = "psource pomo-streak num" + (n > 0 ? " hot" : "");
+  }
 
   function playPomoChime(){
     var AC = window.AudioContext || window.webkitAudioContext;
@@ -1560,6 +1829,10 @@ html,body{
       renderPomo();
       if(pomoLeftSec === 0){
         pomoRunning = false;
+        if(pomoLabel === "Tập trung"){
+          savePomoStreak(loadPomoStreak() + 1);
+          renderPomoStreak();
+        }
         renderPomo();
         playPomoChime();
       }
@@ -1569,7 +1842,7 @@ html,body{
   function sendMacAction(act, btnEl){
     if(btnEl) btnEl.classList.add("busy");
     $("deckStatus").textContent = "Đang gửi...";
-    fetch("/api/mac-action", {
+    fetch("/api/host-action", {
       method: "POST",
       headers: {"Content-Type":"application/json"},
       body: JSON.stringify({action: act})
@@ -1578,12 +1851,15 @@ html,body{
       .then(function(res){
         if(res && res.ok){
           $("deckStatus").textContent = res.label || "OK";
+          if(act === "media_prev" || act === "media_play" || act === "media_next"){
+            setTimeout(poll, 450);
+          }
         } else {
           $("deckStatus").textContent = "Lỗi lệnh";
         }
       })
       .catch(function(){
-        $("deckStatus").textContent = "Mac offline";
+        $("deckStatus").textContent = "Máy offline";
       })
       .then(function(){
         if(btnEl) setTimeout(function(){ btnEl.classList.remove("busy"); }, 180);
@@ -1731,6 +2007,48 @@ html,body{
     return txt;
   }
 
+  function jdToDate(jd){
+    var a, b, c, d, e, m, day, month, year;
+    if(jd > 2299160){
+      a = jd + 32044;
+      b = Math.floor((4 * a + 3) / 146097);
+      c = a - Math.floor((b * 146097) / 4);
+    } else {
+      b = 0;
+      c = jd + 32082;
+    }
+    d = Math.floor((4 * c + 3) / 1461);
+    e = c - Math.floor((1461 * d) / 4);
+    m = Math.floor((5 * e + 2) / 153);
+    day = e - Math.floor((153 * m + 2) / 5) + 1;
+    month = m + 3 - 12 * Math.floor(m / 10);
+    year = b * 100 + d - 4800 + Math.floor(m / 10);
+    return {day: day, month: month, year: year};
+  }
+
+  function getTetCountdownText(dd, mm, yy){
+    var key = yy + "-" + mm + "-" + dd;
+    if(key === tetCacheKey) return tetCacheText;
+    var curL = solarToLunar(dd, mm, yy, 7);
+    var txt = "";
+    if(curL.month === 1 && curL.day <= 3){
+      txt = "Chúc mừng năm mới · Mùng " + curL.day + " Tết " + lunarYearCanChi(curL.year);
+    } else {
+      var baseJd = jdFromDate(dd, mm, yy);
+      for(var i = 1; i <= 390; i++){
+        var sd = jdToDate(baseJd + i);
+        var l2 = solarToLunar(sd.day, sd.month, sd.year, 7);
+        if(l2.month === 1 && l2.day === 1 && l2.leap === 0){
+          txt = "Tết " + lunarYearCanChi(l2.year) + " còn " + i + " ngày";
+          break;
+        }
+      }
+    }
+    tetCacheKey = key;
+    tetCacheText = txt;
+    return txt;
+  }
+
   function tickClock(){
     var now = new Date();
     var hh = pad2(now.getHours());
@@ -1743,6 +2061,7 @@ html,body{
     $("sbSec").textContent = ":" + ss;
     $("sbDate").textContent = days[now.getDay()] + ", " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1) + "/" + now.getFullYear();
     $("sbLunar").textContent = formatLunarText(now.getDate(), now.getMonth() + 1, now.getFullYear());
+    $("sbTet").textContent = getTetCountdownText(now.getDate(), now.getMonth() + 1, now.getFullYear());
     $("sbDayTag").textContent = dShort[now.getDay()] + " " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1);
     tickPomo();
     updateNightVeil();
@@ -1751,14 +2070,17 @@ html,body{
   function applyView(mode){
     if(mode === "clock") currentView = "clock";
     else if(mode === "deck") currentView = "deck";
+    else if(mode === "sys") currentView = "sys";
     else currentView = "ai";
     var root = $("appRoot");
     if(currentView === "clock") root.className = "app mode-clock";
     else if(currentView === "deck") root.className = "app mode-deck";
+    else if(currentView === "sys") root.className = "app mode-sys";
     else root.className = "app";
     $("vtabAi").className = "cfg-btn vtab" + (currentView === "ai" ? " on" : "");
     $("vtabClock").className = "cfg-btn vtab" + (currentView === "clock" ? " on" : "");
     $("vtabDeck").className = "cfg-btn vtab" + (currentView === "deck" ? " on" : "");
+    $("vtabSys").className = "cfg-btn vtab" + (currentView === "sys" ? " on" : "");
   }
 
   function wSvg(iconKey, size){
@@ -1907,6 +2229,86 @@ html,body{
     $(prefix + "WTag").textContent = p.official ? "SERVER" : (p.weekly.turns + "L");
   }
 
+  function fmtUptime(sec){
+    if(sec == null || sec < 0) return "--";
+    var d = Math.floor(sec / 86400);
+    var h = Math.floor((sec % 86400) / 3600);
+    var m = Math.floor((sec % 3600) / 60);
+    if(d > 0) return d + "n " + h + "g";
+    if(h > 0) return h + "g " + m + "p";
+    return m + "p";
+  }
+
+  function setUsageGauge(arcEl, valEl, pct, baseColor){
+    var p = Math.min(100, Math.max(0, Math.round(Number(pct) || 0)));
+    var col = p >= 85 ? COL_DANGER : (p >= 65 ? COL_WARN : baseColor);
+    arcEl.style.strokeDasharray = ARC_LEN.toFixed(2);
+    arcEl.style.strokeDashoffset = (ARC_LEN * (1 - p / 100)).toFixed(2);
+    arcEl.style.stroke = col;
+    valEl.textContent = p + "%";
+    valEl.style.color = p >= 85 ? COL_DANGER : (p >= 65 ? COL_WARN : "");
+  }
+
+  function renderSystem(sys){
+    if(!sys) return;
+    $("sysOsTag").textContent = (sys.os || "HOST") + " · " + (sys.cpu_cores || 1) + "C";
+    $("sysCoresTag").textContent = (sys.cpu_cores || 1) + "C";
+    $("sysBadge").className = "badge live";
+    $("sysBadgeTxt").textContent = "ONLINE";
+    $("sysHostTag").textContent = sys.host || "--";
+    var upTxt = fmtUptime(sys.uptime_sec);
+    $("sysUpTag").textContent = "UP " + upTxt;
+
+    setUsageGauge($("sCpuArc"), $("sCpuVal"), sys.cpu_pct, COL_AGY);
+    $("sCpuFoot1").textContent = (sys.cpu_cores || 1) + " nhân";
+    $("sCpuFoot2").textContent = sys.load_1m != null ? ("Load " + sys.load_1m) : (sys.os || "Host");
+
+    setUsageGauge($("sRamArc"), $("sRamVal"), sys.ram_pct, COL_AGY);
+    $("sysRamTag").textContent = (sys.ram_total_gb || 0) + " GB";
+    $("sRamFoot1").textContent = (sys.ram_used_gb || 0) + " / " + (sys.ram_total_gb || 0) + " GB";
+    var ramFree = Math.max(0, Math.round(((sys.ram_total_gb || 0) - (sys.ram_used_gb || 0)) * 10) / 10);
+    $("sRamFoot2").textContent = "Trống " + ramFree + " GB";
+
+    setUsageGauge($("sDiskArc"), $("sDiskVal"), sys.disk_pct, COL_CLAUDE);
+    $("sysDiskTag").textContent = (sys.disk_total_gb || 0) + " GB";
+    $("sDiskFoot1").textContent = "Còn " + (sys.disk_free_gb || 0) + " GB";
+    $("sDiskFoot2").textContent = "Tổng " + (sys.disk_total_gb || 0) + " GB";
+
+    var bArc = $("sBattArc");
+    var bVal = $("sBattVal");
+    bArc.style.strokeDasharray = ARC_LEN.toFixed(2);
+    if(sys.battery_pct != null){
+      var bp = Math.min(100, Math.max(0, Math.round(Number(sys.battery_pct))));
+      var bCol = bp <= 20 ? COL_DANGER : (bp <= 40 ? COL_WARN : (sys.battery_charging ? COL_OK : COL_CLAUDE));
+      bArc.style.strokeDashoffset = (ARC_LEN * (1 - bp / 100)).toFixed(2);
+      bArc.style.stroke = bCol;
+      bVal.textContent = bp + "%";
+      bVal.style.color = bp <= 20 ? COL_DANGER : (bp <= 40 ? COL_WARN : "");
+      $("sysBattTag").textContent = sys.battery_charging ? "SẠC" : "PIN";
+      $("sBattSub").textContent = sys.battery_charging ? "Đang sạc" : "Dùng pin";
+      $("sBattFoot1").textContent = sys.battery_charging ? "Đang cắm nguồn" : "Chưa cắm sạc";
+    } else {
+      bArc.style.strokeDashoffset = "0";
+      bArc.style.stroke = COL_OK;
+      bVal.textContent = "AC";
+      bVal.style.color = COL_OK;
+      $("sysBattTag").textContent = "AC";
+      $("sBattSub").textContent = "Nguồn điện";
+      $("sBattFoot1").textContent = "Máy bàn (AC)";
+    }
+    $("sBattFoot2").textContent = "Uptime " + upTxt;
+  }
+
+  function renderMedia(m){
+    var el = $("nowPlaying");
+    if(!el) return;
+    if(m && m.title){
+      el.textContent = (m.playing ? "▶ " : "⏸ ") + m.title + (m.artist ? " · " + m.artist : "");
+    } else {
+      el.textContent = "Nhạc · Sẵn sàng";
+    }
+  }
+
   function render(d){
     lastData = d;
     $("statusDot").className = "sdot " + (d.active ? "" : "idle");
@@ -1922,6 +2324,8 @@ html,body{
     $("sbBadgeTxt").textContent = d.active ? "AI LIVE" : "STANDBY";
 
     if(d.weather) renderWeather(d.weather);
+    if(d.system) renderSystem(d.system);
+    renderMedia(d.media);
 
     if(!browserBatt && d.phone_battery && d.phone_battery.level != null){
       renderBattery(d.phone_battery.level, d.phone_battery.charging);
@@ -2005,6 +2409,8 @@ html,body{
           macOffline = true;
           $("sbBadge").className = "badge idle";
           $("sbBadgeTxt").textContent = "OFFLINE";
+          $("sysBadge").className = "badge idle";
+          $("sysBadgeTxt").textContent = "OFFLINE";
           if(!wasOffline && !(pomoRunning && currentView === "deck")){
             manualOverride = null;
             applyView("clock");
@@ -2026,6 +2432,7 @@ html,body{
   $("vtabAi").addEventListener("click", function(){ manualOverride = "ai"; applyView("ai"); });
   $("vtabClock").addEventListener("click", function(){ manualOverride = "clock"; applyView("clock"); });
   $("vtabDeck").addEventListener("click", function(){ manualOverride = "deck"; applyView("deck"); });
+  $("vtabSys").addEventListener("click", function(){ manualOverride = "sys"; applyView("sys"); });
   $("pomoStartBtn").addEventListener("click", function(){
     if(pomoLeftSec === 0) pomoLeftSec = pomoTotalSec;
     pomoRunning = !pomoRunning;
@@ -2051,6 +2458,11 @@ html,body{
       all[i].className = "pomo-btn num" + (all[i] === b ? " on" : "");
     }
     renderPomo();
+  });
+  $("mediaBtns").addEventListener("click", function(e){
+    var btn = e.target.closest(".mbtn");
+    if(!btn) return;
+    sendMacAction(btn.getAttribute("data-act"), btn);
   });
   $("deckPad").addEventListener("click", function(e){
     var btn = e.target.closest(".dpad");
@@ -2109,10 +2521,10 @@ html,body{
     var dx = e.changedTouches[0].clientX - sx;
     var dy = e.changedTouches[0].clientY - sy;
     if(Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5){
-      var order = ["ai", "clock", "deck"];
+      var order = ["ai", "clock", "deck", "sys"];
       var ci = order.indexOf(currentView);
       if(ci === -1) ci = 0;
-      var ni = dx < 0 ? (ci + 1) % 3 : (ci + 2) % 3;
+      var ni = dx < 0 ? (ci + 1) % 4 : (ci + 3) % 4;
       manualOverride = order[ni];
       applyView(manualOverride);
     }
@@ -2124,6 +2536,7 @@ html,body{
 
   tickClock();
   renderPomo();
+  renderPomoStreak();
   setInterval(tickClock, 1000);
   initBattery();
   poll();

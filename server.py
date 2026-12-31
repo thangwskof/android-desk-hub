@@ -294,9 +294,404 @@ def _windows_media_key(vk_code: int, count: int = 1) -> None:
         user32.keybd_event(vk_code, 0, 2, 0)
 
 
+_SYS_LOCK = threading.Lock()
+_SYS_CACHE: dict[str, object] = {"ts": 0.0, "data": None}
+_LINUX_CPU_PREV: tuple[int, int] | None = None
+_WIN_CPU_PREV: tuple[int, int] | None = None
+_MEDIA_LOCK = threading.Lock()
+_MEDIA_CACHE: dict[str, object] = {"ts": 0.0, "data": None}
+
+
+def _parse_mac_vm_stat(vm_out: str, total_bytes: int) -> tuple[int, float, float]:
+    """Return (ram_pct, ram_used_gb, ram_total_gb) from macOS vm_stat output."""
+    total_gb = round(total_bytes / (1024 ** 3), 1) if total_bytes > 0 else 0.0
+    m_ps = re.search(r"page size of\s+(\d+)\s+bytes", vm_out or "")
+    page_size = int(m_ps.group(1)) if m_ps else 4096
+
+    def _pages(label: str) -> int:
+        m = re.search(rf"{re.escape(label)}:\s+(\d+)", vm_out or "")
+        return int(m.group(1)) if m else 0
+
+    anon = _pages("Anonymous pages")
+    purgeable = _pages("Pages purgeable")
+    wired = _pages("Pages wired down")
+    compressed = _pages("Pages occupied by compressor")
+    active = _pages("Pages active")
+
+    if anon > 0:
+        used_pages = max(0, anon - purgeable) + wired + compressed
+    else:
+        used_pages = active + wired + compressed
+    used_bytes = max(0, min(total_bytes, used_pages * page_size)) if total_bytes > 0 else used_pages * page_size
+    used_gb = round(used_bytes / (1024 ** 3), 1)
+    pct = max(0, min(100, round((used_bytes / total_bytes) * 100))) if total_bytes > 0 else 0
+    return pct, used_gb, total_gb
+
+
+def _parse_linux_meminfo(text: str) -> tuple[int, float, float]:
+    """Return (ram_pct, ram_used_gb, ram_total_gb) from /proc/meminfo."""
+    vals: dict[str, int] = {}
+    for line in (text or "").splitlines():
+        m = re.match(r"^(\w+):\s+(\d+)", line)
+        if m:
+            vals[m.group(1)] = int(m.group(2))
+    total_kb = vals.get("MemTotal", 0)
+    avail_kb = vals.get("MemAvailable", vals.get("MemFree", 0))
+    used_kb = max(0, total_kb - avail_kb)
+    total_gb = round(total_kb / (1024 ** 2), 1) if total_kb > 0 else 0.0
+    used_gb = round(used_kb / (1024 ** 2), 1) if total_kb > 0 else 0.0
+    pct = max(0, min(100, round((used_kb / total_kb) * 100))) if total_kb > 0 else 0
+    return pct, used_gb, total_gb
+
+
+def _get_host_label() -> str:
+    if IS_MAC:
+        try:
+            out = subprocess.check_output(
+                ["/usr/sbin/scutil", "--get", "LocalHostName"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=1.0,
+            ).strip()
+            if out and not out.isdigit():
+                return out[:24]
+        except Exception:
+            pass
+    raw = socket.gethostname().split(".")[0].strip()
+    if raw and not raw.isdigit():
+        return raw[:24]
+    return "macOS" if IS_MAC else ("Windows" if IS_WINDOWS else "Linux")
+
+
+def get_system_stats() -> dict:
+    """Return lightweight cross-platform CPU/RAM/Disk/Battery/Uptime snapshot (cached 2.5s)."""
+    global _LINUX_CPU_PREV, _WIN_CPU_PREV
+    now = time.time()
+    with _SYS_LOCK:
+        cached = _SYS_CACHE.get("data")
+        if cached is not None and (now - float(_SYS_CACHE.get("ts") or 0.0)) < 2.5:
+            return cached  # type: ignore[return-value]
+
+    cores = max(1, os.cpu_count() or 1)
+    os_name = "macOS" if IS_MAC else ("Windows" if IS_WINDOWS else "Linux")
+    cpu_pct = 0
+    load_1m: float | None = None
+    ram_pct = 0
+    ram_used_gb = 0.0
+    ram_total_gb = 0.0
+    batt_pct: int | None = None
+    batt_chg = False
+    uptime_sec: int | None = None
+
+    try:
+        du = shutil.disk_usage(str(HOME))
+        disk_total_gb = round(du.total / (1024 ** 3), 1)
+        disk_free_gb = round(du.free / (1024 ** 3), 1)
+        disk_pct = max(0, min(100, round((du.used / max(du.total, 1)) * 100)))
+    except Exception:
+        disk_total_gb = 0.0
+        disk_free_gb = 0.0
+        disk_pct = 0
+
+    if IS_MAC:
+        try:
+            load_1m = round(os.getloadavg()[0], 2)
+        except Exception:
+            load_1m = None
+        try:
+            ps_out = subprocess.check_output(
+                ["/bin/ps", "-A", "-o", "%cpu"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=1.5,
+            )
+            total_cpu = 0.0
+            for ln in ps_out.splitlines()[1:]:
+                s = ln.strip()
+                if s:
+                    try:
+                        total_cpu += float(s)
+                    except ValueError:
+                        pass
+            cpu_pct = max(0, min(100, round(total_cpu / cores)))
+        except Exception:
+            if load_1m is not None:
+                cpu_pct = max(0, min(100, round((load_1m / cores) * 100)))
+
+        try:
+            mem_raw = subprocess.check_output(
+                ["/usr/sbin/sysctl", "-n", "hw.memsize"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=1.2,
+            ).strip()
+            vm_out = subprocess.check_output(
+                ["/usr/bin/vm_stat"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=1.2,
+            )
+            ram_pct, ram_used_gb, ram_total_gb = _parse_mac_vm_stat(vm_out, int(mem_raw))
+        except Exception:
+            pass
+
+        try:
+            b_out = subprocess.check_output(
+                ["/usr/bin/pmset", "-g", "batt"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=1.2,
+            )
+            m_b = re.search(r"(\d+)%", b_out)
+            if m_b:
+                batt_pct = max(0, min(100, int(m_b.group(1))))
+                low = b_out.lower()
+                batt_chg = ("ac power" in low or "charging" in low or "charged" in low) and ("discharging" not in low)
+        except Exception:
+            pass
+
+        try:
+            bt_out = subprocess.check_output(
+                ["/usr/sbin/sysctl", "-n", "kern.boottime"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=1.2,
+            )
+            m_u = re.search(r"sec\s*=\s*(\d+)", bt_out)
+            if m_u:
+                uptime_sec = max(0, int(now) - int(m_u.group(1)))
+        except Exception:
+            pass
+
+    elif IS_LINUX:
+        try:
+            load_1m = round(os.getloadavg()[0], 2)
+        except Exception:
+            load_1m = None
+        try:
+            stat_line = Path("/proc/stat").read_text(encoding="utf-8").splitlines()[0]
+            nums = [int(x) for x in stat_line.split()[1:9]]
+            idle_val = nums[3] + (nums[4] if len(nums) > 4 else 0)
+            total_val = sum(nums)
+            if _LINUX_CPU_PREV is not None:
+                d_idle = idle_val - _LINUX_CPU_PREV[0]
+                d_total = total_val - _LINUX_CPU_PREV[1]
+                if d_total > 0:
+                    cpu_pct = max(0, min(100, round((1.0 - d_idle / d_total) * 100)))
+            elif load_1m is not None:
+                cpu_pct = max(0, min(100, round((load_1m / cores) * 100)))
+            _LINUX_CPU_PREV = (idle_val, total_val)
+        except Exception:
+            pass
+        try:
+            ram_pct, ram_used_gb, ram_total_gb = _parse_linux_meminfo(Path("/proc/meminfo").read_text(encoding="utf-8"))
+        except Exception:
+            pass
+        try:
+            up_raw = Path("/proc/uptime").read_text(encoding="utf-8").split()[0]
+            uptime_sec = max(0, int(float(up_raw)))
+        except Exception:
+            pass
+        try:
+            for bp in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+                cap_p = Path(bp) / "capacity"
+                if cap_p.exists():
+                    batt_pct = max(0, min(100, int(cap_p.read_text(encoding="utf-8").strip())))
+                    st_p = Path(bp) / "status"
+                    if st_p.exists():
+                        st_s = st_p.read_text(encoding="utf-8").strip().lower()
+                        batt_chg = st_s in ("charging", "full")
+                    break
+        except Exception:
+            pass
+
+    elif IS_WINDOWS:
+        try:
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            ms = MEMORYSTATUSEX()
+            ms.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):  # type: ignore[attr-defined]
+                ram_total_gb = round(ms.ullTotalPhys / (1024 ** 3), 1)
+                used_b = max(0, ms.ullTotalPhys - ms.ullAvailPhys)
+                ram_used_gb = round(used_b / (1024 ** 3), 1)
+                ram_pct = max(0, min(100, int(ms.dwMemoryLoad)))
+
+            class FILETIME(ctypes.Structure):
+                _fields_ = [("dwLowDateTime", ctypes.c_uint), ("dwHighDateTime", ctypes.c_uint)]
+
+            ft_idle, ft_kernel, ft_user = FILETIME(), FILETIME(), FILETIME()
+            if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(ft_idle), ctypes.byref(ft_kernel), ctypes.byref(ft_user)):  # type: ignore[attr-defined]
+                idle_t = (ft_idle.dwHighDateTime << 32) | ft_idle.dwLowDateTime
+                tot_t = ((ft_kernel.dwHighDateTime << 32) | ft_kernel.dwLowDateTime) + ((ft_user.dwHighDateTime << 32) | ft_user.dwLowDateTime)
+                if _WIN_CPU_PREV is not None:
+                    d_i = idle_t - _WIN_CPU_PREV[0]
+                    d_t = tot_t - _WIN_CPU_PREV[1]
+                    if d_t > 0:
+                        cpu_pct = max(0, min(100, round((1.0 - d_i / d_t) * 100)))
+                _WIN_CPU_PREV = (idle_t, tot_t)
+
+            class SYSTEM_POWER_STATUS(ctypes.Structure):
+                _fields_ = [
+                    ("ACLineStatus", ctypes.c_byte),
+                    ("BatteryFlag", ctypes.c_byte),
+                    ("BatteryLifePercent", ctypes.c_byte),
+                    ("SystemStatusFlag", ctypes.c_byte),
+                    ("BatteryLifeTime", ctypes.c_ulong),
+                    ("BatteryFullLifeTime", ctypes.c_ulong),
+                ]
+
+            sps = SYSTEM_POWER_STATUS()
+            if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(sps)):  # type: ignore[attr-defined]
+                if not (sps.BatteryFlag & 128) and 0 <= sps.BatteryLifePercent <= 100:
+                    batt_pct = int(sps.BatteryLifePercent)
+                    batt_chg = sps.ACLineStatus == 1
+
+            uptime_sec = int(ctypes.windll.kernel32.GetTickCount64() // 1000)  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+    data = {
+        "os": os_name,
+        "host": _get_host_label(),
+        "cpu_pct": cpu_pct,
+        "cpu_cores": cores,
+        "load_1m": load_1m,
+        "ram_pct": ram_pct,
+        "ram_used_gb": ram_used_gb,
+        "ram_total_gb": ram_total_gb,
+        "disk_pct": disk_pct,
+        "disk_free_gb": disk_free_gb,
+        "disk_total_gb": disk_total_gb,
+        "battery_pct": batt_pct,
+        "battery_charging": batt_chg,
+        "uptime_sec": uptime_sec,
+    }
+    with _SYS_LOCK:
+        _SYS_CACHE["ts"] = now
+        _SYS_CACHE["data"] = data
+    return data
+
+
+def _running_mac_player() -> str | None:
+    for app_name in ("Spotify", "Music"):
+        try:
+            r = subprocess.run(
+                ["/usr/bin/pgrep", "-x", app_name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.0,
+            )
+            if r.returncode == 0:
+                return app_name
+        except Exception:
+            continue
+    return None
+
+
+def get_now_playing() -> dict:
+    """Return currently playing track metadata without launching closed apps (cached 3s)."""
+    now = time.time()
+    with _MEDIA_LOCK:
+        cached = _MEDIA_CACHE.get("data")
+        if cached is not None and (now - float(_MEDIA_CACHE.get("ts") or 0.0)) < 3.0:
+            return cached  # type: ignore[return-value]
+
+    data = {"playing": False, "title": "", "artist": "", "app": ""}
+    if IS_MAC:
+        app_name = _running_mac_player()
+        if app_name:
+            script = (
+                f'tell application "{app_name}"\n'
+                'set ps to (player state as string)\n'
+                'if ps is "stopped" then return "stopped||"\n'
+                'set t to name of current track\n'
+                'set a to artist of current track\n'
+                'return ps & "|" & t & "|" & a\n'
+                'end tell'
+            )
+            try:
+                out = subprocess.check_output(
+                    ["/usr/bin/osascript", "-e", script],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.2,
+                ).strip()
+                parts = out.split("|", 2)
+                if len(parts) == 3:
+                    data = {
+                        "playing": parts[0].strip().lower() == "playing",
+                        "title": parts[1].strip()[:80],
+                        "artist": parts[2].strip()[:60],
+                        "app": app_name,
+                    }
+            except Exception:
+                pass
+    elif IS_LINUX and shutil.which("playerctl"):
+        try:
+            out = subprocess.check_output(
+                ["playerctl", "metadata", "--format", "{{status}}|{{title}}|{{artist}}"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=1.2,
+            ).strip()
+            parts = out.split("|", 2)
+            if len(parts) == 3:
+                data = {
+                    "playing": parts[0].strip().lower() == "playing",
+                    "title": parts[1].strip()[:80],
+                    "artist": parts[2].strip()[:60],
+                    "app": "playerctl",
+                }
+        except Exception:
+            pass
+
+    with _MEDIA_LOCK:
+        _MEDIA_CACHE["ts"] = now
+        _MEDIA_CACHE["data"] = data
+    return data
+
+
+def _invalidate_media_cache() -> None:
+    with _MEDIA_LOCK:
+        _MEDIA_CACHE["ts"] = 0.0
+
+
 def run_mac_action(action: str) -> dict:
     act = str(action or "").strip()
     if IS_MAC:
+        if act in ("media_prev", "media_play", "media_next"):
+            app_name = _running_mac_player()
+            if not app_name:
+                return {"action": act, "label": "Mở Spotify/Music"}
+            cmd_map = {
+                "media_prev": ("previous track", "Bài trước"),
+                "media_play": ("playpause", "Phát / Tạm dừng"),
+                "media_next": ("next track", "Bài tiếp"),
+            }
+            as_cmd, lbl = cmd_map[act]
+            subprocess.run(
+                ["/usr/bin/osascript", "-e", f'tell application "{app_name}" to {as_cmd}'],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2.0,
+                check=True,
+            )
+            _invalidate_media_cache()
+            return {"action": act, "label": lbl}
         if act == "mute":
             subprocess.run(
                 ["/usr/bin/osascript", "-e", "set volume output muted (not (output muted of (get volume settings)))"],
@@ -351,6 +746,18 @@ def run_mac_action(action: str) -> dict:
         raise ValueError(f"Unsupported action: {act}")
 
     if IS_LINUX:
+        if act in ("media_prev", "media_play", "media_next"):
+            if not shutil.which("playerctl"):
+                raise RuntimeError("Install playerctl for media controls")
+            cmd_map = {
+                "media_prev": ("previous", "Bài trước"),
+                "media_play": ("play-pause", "Phát / Tạm dừng"),
+                "media_next": ("next", "Bài tiếp"),
+            }
+            p_cmd, lbl = cmd_map[act]
+            subprocess.run(["playerctl", p_cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.5, check=True)
+            _invalidate_media_cache()
+            return {"action": act, "label": lbl}
         if act == "mute":
             if shutil.which("pactl"):
                 subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2.5, check=True)
@@ -408,6 +815,15 @@ def run_mac_action(action: str) -> dict:
 
     if IS_WINDOWS:
         local_app = Path(os.environ.get("LOCALAPPDATA") or (HOME / "AppData" / "Local"))
+        if act in ("media_prev", "media_play", "media_next"):
+            vk_map = {
+                "media_prev": (0xB1, "Bài trước"),
+                "media_play": (0xB3, "Phát / Tạm dừng"),
+                "media_next": (0xB0, "Bài tiếp"),
+            }
+            vk_code, lbl = vk_map[act]
+            _windows_media_key(vk_code, 1)
+            return {"action": act, "label": lbl}
         if act == "mute":
             _windows_media_key(0xAD, 1)
             return {"action": act, "label": "Đã chuyển tắt tiếng"}
@@ -1787,6 +2203,8 @@ def build_metrics() -> dict:
         "antigravity": agy_q,
         "weather": get_weather_cached(),
         "phone_battery": get_phone_battery_snapshot(),
+        "system": get_system_stats(),
+        "media": get_now_playing(),
         "wake": dict(_WAKE_STATE),
         "config": cfg,
         "presets": PLAN_PRESETS,
@@ -1833,6 +2251,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             force = str((qs.get("force") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
             payload = json.dumps(get_weather_payload(force=force), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            self._send(200, payload, "application/json; charset=utf-8")
+            return
+
+        if parsed.path == "/api/system":
+            payload = json.dumps(get_system_stats(), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             self._send(200, payload, "application/json; charset=utf-8")
             return
 

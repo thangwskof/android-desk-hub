@@ -39,13 +39,16 @@ Sử dụng **IBM Carbon 2x Telemetry** làm nền tảng cấu trúc & thang kh
 | **Medium Landscape** (Android ngang) | `width: 600px–839px` & `height ≤ 450px` | 2 cột bằng nhau (8 sub-cols) | 2 thẻ **Claude** \| **Antigravity** song song, mỗi thẻ chứa 2 vòng đo `5H` + `Weekly` ngang, thanh dock đáy `28px` | `--sp-4` (`12px`) | `--sp-4` (`12px`) |
 | **Expanded / Desktop** | `width ≥ 840px` | 2 cột căn giữa (`max-width: 1120px`) | 2 thẻ rộng thoáng + khoảng thở lớn hơn | `--sp-6` (`24px`) | `--sp-5` (`16px`) |
 
-### Chế độ StandBy (Đồng hồ để bàn + Âm lịch + Thời tiết + AQI)
-- Khi Mac nghỉ `≥ 90s` (hoặc mất kết nối/tắt Mac sau ~9 giây), bố cục tự chuyển sang lưới 2 cột **`1.15fr 1fr`**: thẻ trái **Đồng hồ số lớn + Âm lịch Việt Nam (UTC+7)** (+ tóm tắt `Claude 5H` / `AGY 5H`), thẻ phải **Thời tiết + Chất lượng không khí (US AQI / PM2.5)** (icon SVG màu token, gợi ý 12h, 4 mốc giờ, độ ẩm/gió/UV).
-- Tự giữ sáng liên tục trong ngày (`07:00–23:00`: độ sáng `220` lúc làm việc / `170` lúc StandBy) và tự tối ban đêm (`23:00–07:00`, kèm `#nightVeil` cục bộ khi tắt Mac).
+### Chế độ StandBy (Đồng hồ để bàn + Âm lịch + Đếm ngược Tết + Thời tiết + AQI)
+- Khi máy tính nghỉ `≥ 90s` (hoặc mất kết nối/tắt máy tính sau ~9 giây), bố cục tự chuyển sang lưới 2 cột **`1.15fr 1fr`**: thẻ trái **Đồng hồ số lớn + Âm lịch Việt Nam (UTC+7) + Pill Đếm ngược Tết** (+ tóm tắt `Claude 5H` / `AGY 5H`), thẻ phải **Thời tiết + Chất lượng không khí (US AQI / PM2.5)** (icon SVG màu token, gợi ý 12h, 4 mốc giờ, độ ẩm/gió/UV).
+- Tự giữ sáng liên tục trong ngày (`07:00–23:00`: độ sáng `220` lúc làm việc / `170` lúc StandBy) và tự tối ban đêm (`23:00–07:00`, kèm `#nightVeil` cục bộ khi tắt máy tính).
 
-### Màn hình 3 — Deck (Pomodoro + Host Stream Deck)
-- Lưới 2 cột bằng nhau: thẻ trái **Pomodoro Timer** (dùng chung vòng đo SVG radial, các mốc `25p / 5p / 15p`, chuông WebAudio nhẹ, không tự chuyển màn khi đang đếm giờ), thẻ phải **Host Deck** (lưới `3×2` gồm 6 nút đa nền tảng macOS/Ubuntu/Windows: `Tắt tiếng`, `Giảm âm`, `Tăng âm`, `Antigravity`, `Claude`, `Tắt màn`).
-- Thanh dock đáy dời nút điều hướng (`AI`, `Đồng hồ`, `Deck`, `⚙`) sang bên trái và chừa vùng an toàn `48px` bên phải để không bị nút menu nổi của WallPanel che mất.
+### Màn hình 3 — Deck (Pomodoro + Streak + Media Controls + Host Stream Deck)
+- Lưới 2 cột bằng nhau: thẻ trái **Pomodoro Timer** (dùng chung vòng đo SVG radial, các mốc `25p / 5p / 15p`, pill đếm phiên hoàn thành `🍅 ×N` lưu trong `localStorage`, chuông WebAudio nhẹ, không tự chuyển màn khi đang đếm giờ), thẻ phải **Host Deck** (thanh **Now Playing + nút `⏮ ⏯ ⏭`** ở trên + lưới `3×2` gồm 6 nút đa nền tảng macOS/Ubuntu/Windows: `Tắt tiếng`, `Giảm âm`, `Tăng âm`, `Antigravity`, `Claude`, `Tắt màn`).
+
+### Màn hình 4 — System Monitor (`Máy`)
+- Lưới 2 cột bằng nhau tái sử dụng hoàn toàn component `.well` + vòng đo SVG radial: thẻ trái **HIỆU NĂNG** (**CPU %** + **RAM %**), thẻ phải **THIẾT BỊ** (**Ổ đĩa %** + **Pin máy / AC** kèm Uptime). Thang màu ngữ nghĩa ngược lại với Quota (`≥ 65%` cảnh báo vàng, `≥ 85%` đỏ nguy hiểm).
+- Thanh dock đáy giữ 4 nút chuyển màn (`AI`, `Đồng hồ`, `Deck`, `Máy`) + `⚙` bên trái và chừa vùng an toàn `48px` bên phải để không bị nút menu nổi của WallPanel che mất.
 
 ### Quy tắc Safe Area & Thanh trình duyệt di động
 - Luôn tôn trọng `env(safe-area-inset-*)` để tránh camera nốt ruồi, góc bo phần cứng và thanh điều hướng Android.

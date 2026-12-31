@@ -10,16 +10,19 @@ Biến chiếc **điện thoại Android cũ** bỏ không thành **màn hình t
 
 ## Bạn sẽ có gì trên màn hình?
 
-Ứng dụng gồm **3 màn hình** (chạm nút ở thanh dưới cùng hoặc vuốt ngang để chuyển):
+Ứng dụng gồm **4 màn hình** (chạm nút ở thanh dưới cùng hoặc vuốt ngang để chuyển):
 
-1. **Đồng hồ StandBy + Âm lịch + Thời tiết + Không khí (AQI)**
-   - Đồng hồ số lớn chạy từng giây, kèm **Âm lịch Việt Nam** offline (tự báo `Mùng 1`, `Rằm`, `Mùng 1 Tết` và Can Chi).
+1. **Đồng hồ StandBy + Âm lịch + Đếm ngược Tết + Thời tiết + Không khí (AQI)**
+   - Đồng hồ số lớn chạy từng giây, kèm **Âm lịch Việt Nam** offline (tự báo `Mùng 1`, `Rằm`, `Mùng 1 Tết`, Can Chi và **đếm ngược tới Tết Nguyên Đán**).
    - **Thời tiết & Chất lượng không khí (US AQI, PM2.5, PM10)** miễn phí từ Open-Meteo, có gợi ý mưa/UV 12 giờ tới và 4 mốc dự báo giờ tiếp theo.
    - **Tắt máy tính vẫn chạy:** khi mất kết nối máy tính khoảng 9 giây, điện thoại tự chuyển về màn Đồng hồ và tự cập nhật thời tiết mỗi 15 phút.
-2. **Deck (Pomodoro + Điều khiển nhanh máy tính)**
-   - **Pomodoro Timer** (`25p / 5p / 15p`) có chuông nhẹ khi hết giờ, không bị tự tắt/chuyển màn khi đang đếm.
+2. **Deck (Pomodoro + Điều khiển nhạc + Host Deck)**
+   - **Pomodoro Timer** (`25p / 5p / 15p`) có chuông nhẹ khi hết giờ, tự **đếm số phiên tập trung trong ngày (`🍅 ×N`)**, không bị tự tắt/chuyển màn khi đang đếm.
+   - **Thanh điều khiển nhạc (`⏮ ⏯ ⏭`)** hiển thị tên bài đang phát (Spotify / Apple Music trên macOS, `playerctl` trên Linux, phím media toàn hệ thống trên Windows).
    - **Host Deck (6 nút cảm ứng):** `Tắt tiếng`, `Giảm âm`, `Tăng âm`, mở nhanh `Antigravity`, mở nhanh `Claude`, và `Tắt màn` máy tính.
-3. **AI Quota Monitor** *(dành cho ai dùng Claude hoặc Antigravity)*
+3. **Theo dõi máy tính (`Máy` — System Monitor)**
+   - Hiển thị **CPU %, RAM %, Ổ đĩa %, Pin máy (hoặc AC)** và **Uptime** theo thời gian thực ngay trên bàn (0 thư viện ngoài).
+4. **AI Quota Monitor** *(dành cho ai dùng Claude hoặc Antigravity)*
    - Theo dõi **`% Còn trống` / `% Đã dùng`** theo chu kỳ **5 giờ (5H)** và **7 ngày (Weekly)**.
 
 **Tính năng chăm sóc pin & mắt tự động:**
@@ -147,6 +150,8 @@ Chạm biểu tượng **bánh răng `⚙`** ở thanh dưới cùng trên đi�
 | AI Quota (Claude Code + Antigravity) | ✅ | ✅ | ✅ |
 | AI Quota (Claude Desktop `plan-usage-history.json`) | ✅ | ✅ (`~/.config/Claude`) | ✅ (`%APPDATA%\Claude`) |
 | Tự chuyển AI ↔ Đồng hồ theo thời gian rảnh (`idle`) | ✅ (`ioreg`) | ✅ (`xprintidle` / GNOME / KDE) | ✅ (`GetLastInputInfo`) |
+| Theo dõi máy tính (CPU / RAM / Ổ đĩa / Pin / Uptime) | ✅ (`ps` / `vm_stat` / `pmset`) | ✅ (`/proc` / `/sys`) | ✅ (Win32 API) |
+| Điều khiển nhạc (`⏮ ⏯ ⏭`) & Now Playing | ✅ (Spotify / Music) | ✅ (`playerctl`) | ✅ (Phím media toàn máy) |
 | Host Deck (Âm lượng, mở app, tắt màn) | ✅ (`osascript` / `pmset`) | ✅ (`pactl` / `amixer` / `xset` / `busctl`) | ✅ (Win32 API) |
 | Thông báo pin lên máy tính | ✅ (`osascript`) | ✅ (`notify-send`) | ✅ (PowerShell) |
 | Tìm lại IP WallPanel theo MAC (ARP) | ✅ (`arp -an`) | ✅ (`ip neigh` / `arp -an`) | ✅ (`arp -a`) |
@@ -173,16 +178,17 @@ File `config.json` được tự tạo và nằm trong `.gitignore` (xem mẫu t
 | Endpoint | Method | Mô tả |
 | :--- | :---: | :--- |
 | `/api/health` | `GET` | Kiểm tra server đang chạy (`{"ok":true}`) |
-| `/api/metrics` | `GET` | Toàn bộ số liệu AI Quota, Thời tiết, AQI, Pin điện thoại, trạng thái WallPanel |
+| `/api/metrics` | `GET` | Toàn bộ số liệu AI Quota, Hệ thống (CPU/RAM/Ổ đĩa/Pin), Nhạc đang phát, Thời tiết, AQI, Pin điện thoại, trạng thái WallPanel |
+| `/api/system` | `GET` | Thông số CPU / RAM / Ổ đĩa / Pin máy / Uptime theo thời gian thực |
 | `/api/weather` | `GET` | Thời tiết & Chất lượng không khí (`?force=1` để làm mới ngay) |
 | `/api/config` | `POST` | Cập nhật cấu hình |
 | `/api/phone-battery` | `POST` | Nhận mức pin từ Android & bắn thông báo lên máy tính |
-| `/api/host-action` *(alias `/api/mac-action`)* | `POST` | Thực thi 6 lệnh an toàn đã whitelist (`mute`, `vol_down`, `vol_up`, `open_antigravity`, `open_claude`, `sleep_display`) |
+| `/api/host-action` *(alias `/api/mac-action`)* | `POST` | Thực thi 9 lệnh an toàn đã whitelist (`media_prev`, `media_play`, `media_next`, `mute`, `vol_down`, `vol_up`, `open_antigravity`, `open_claude`, `sleep_display`) |
 
 ### Bảo mật & Quyền riêng tư
 - **Không lưu thông tin cá nhân trong repo:** `config.json` (chứa IP/MAC/thành phố cá nhân) nằm trong `.gitignore`.
 - **Không gửi nội dung hội thoại AI ra ngoài:** toàn bộ log Claude & Antigravity chỉ được đọc cục bộ trên máy tính của bạn. Chỉ có tọa độ/tên thành phố gọi tới Open-Meteo (`api.open-meteo.com`, `air-quality-api.open-meteo.com`) để lấy thời tiết & AQI.
-- **Host Deck giới hạn cứng (allowlist):** chỉ chấp nhận đúng 6 hành động an toàn; không chạy shell tùy ý.
+- **Host Deck giới hạn cứng (allowlist):** chỉ chấp nhận đúng 9 hành động an toàn; không chạy shell tùy ý.
 - Giao diện tuân thủ [DESIGN.md](./DESIGN.md) và được kiểm tra tự động qua [visual_check.sh](./.agents/skills/frontend-design-system/scripts/visual_check.sh).
 
 </details>
