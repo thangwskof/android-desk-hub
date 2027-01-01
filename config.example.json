@@ -10,7 +10,7 @@
   "wallpanel_port": 2971,
   "wallpanel_mac": "",
   "wallpanel_bright_awake": 220,
-  "wallpanel_bright_standby": 170,
+  "wallpanel_bright_standby": 70,
   "wallpanel_idle_sleep_sec": 90,
   "wallpanel_mode": "standby",
   "wallpanel_night_sleep": true,

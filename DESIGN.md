@@ -40,8 +40,9 @@ Sử dụng **IBM Carbon 2x Telemetry** làm nền tảng cấu trúc & thang kh
 | **Expanded / Desktop** | `width ≥ 840px` | 2 cột căn giữa (`max-width: 1120px`) | 2 thẻ rộng thoáng + khoảng thở lớn hơn | `--sp-6` (`24px`) | `--sp-5` (`16px`) |
 
 ### Chế độ StandBy (Đồng hồ để bàn + Âm lịch + Đếm ngược Tết + Thời tiết + AQI)
-- Khi máy tính nghỉ `≥ 90s` (hoặc mất kết nối/tắt máy tính sau ~9 giây), bố cục tự chuyển sang lưới 2 cột **`1.15fr 1fr`**: thẻ trái **Đồng hồ số lớn + Âm lịch Việt Nam (UTC+7) + Pill Đếm ngược Tết** (+ tóm tắt `Claude 5H` / `AGY 5H`), thẻ phải **Thời tiết + Chất lượng không khí (US AQI / PM2.5)** (icon SVG màu token, gợi ý 12h, 4 mốc giờ, độ ẩm/gió/UV).
-- Tự giữ sáng liên tục trong ngày (`07:00–23:00`: độ sáng `220` lúc làm việc / `170` lúc StandBy) và tự tối ban đêm (`23:00–07:00`, kèm `#nightVeil` cục bộ khi tắt máy tính).
+- Khi ở màn **Đồng hồ**, bố cục 2 cột **`1.15fr 1fr`**: thẻ trái **Đồng hồ số lớn + Âm lịch Việt Nam (UTC+7) + Pill Đếm ngược Tết** (+ tóm tắt `Claude 5H` / `AGY 5H`), thẻ phải **Thời tiết + Chất lượng không khí (US AQI / PM2.5)** (icon SVG màu token, gợi ý 12h, 4 mốc giờ, độ ẩm/gió/UV). Chạm vào vùng đồng hồ để vào chế độ **Đồng hồ tối giản kiểu iPhone StandBy (`mode-minimal`)**.
+- **Chế độ Đồng hồ tối giản (`mode-minimal`):** tự kích hoạt khi máy tính nghỉ `≥ 90s` hoặc mất kết nối/tắt máy tính; chỉ hiển thị **giờ phút khổng lồ `HH:MM`** (màu `--fg-primary`, dấu `:` màu `--accent-claude`) + 1 dòng phụ mờ (`Thứ, ngày · ÂL · nhiệt độ · pin`), tự hạ độ sáng (`wallpanel_bright_standby: 70`), chỉ cập nhật DOM khi đổi phút và dịch chuyển nhẹ `±6px` mỗi 5 phút chống burn-in. Chạm bất kỳ đâu để mở lại bảng điều khiển đầy đủ.
+- Tự giữ sáng liên tục trong ngày (`07:00–23:00`: độ sáng `220` lúc làm việc / `70` lúc StandBy) và tự tối ban đêm (`23:00–07:00`, kèm `#nightVeil` cục bộ khi tắt máy tính).
 
 ### Màn hình 3 — Deck (Pomodoro + Streak + Media Controls + Host Stream Deck)
 - Lưới 2 cột bằng nhau: thẻ trái **Pomodoro Timer** (dùng chung vòng đo SVG radial, các mốc `25p / 5p / 15p`, pill đếm phiên hoàn thành `🍅 ×N` lưu trong `localStorage`, chuông WebAudio nhẹ, không tự chuyển màn khi đang đếm giờ), thẻ phải **Host Deck** (thanh **Now Playing + nút `⏮ ⏯ ⏭`** ở trên + lưới `3×2` gồm 6 nút đa nền tảng macOS/Ubuntu/Windows: `Tắt tiếng`, `Giảm âm`, `Tăng âm`, `Antigravity`, `Claude`, `Tắt màn`).

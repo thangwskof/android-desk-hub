@@ -77,7 +77,7 @@ DEFAULT_CONFIG = {
     "wallpanel_port": 2971,
     "wallpanel_mac": "",
     "wallpanel_bright_awake": 220,
-    "wallpanel_bright_standby": 170,
+    "wallpanel_bright_standby": 70,
     "wallpanel_idle_sleep_sec": 90,
     "wallpanel_mode": "standby",
     "wallpanel_night_sleep": True,
@@ -1298,14 +1298,22 @@ def _wallpanel_state(ip: str, port: int) -> dict | None:
     return None
 
 
-def _wallpanel_set_screen(ip: str, port: int, wake: bool, bright_awake: int) -> bool:
+def _wallpanel_set_screen(
+    ip: str,
+    port: int,
+    wake: bool,
+    target_bright: int,
+    target_url: str = "",
+    force_wake_cmd: bool = False,
+) -> bool:
     if wake:
-        ok_w = _wallpanel_cmd(ip, port, {"wake": True, "wakeTime": 90})
-        ok_b = _wallpanel_cmd(ip, port, {"brightness": bright_awake})
-        return ok_w or ok_b
-    ok_w = _wallpanel_cmd(ip, port, {"wake": False})
-    ok_b = _wallpanel_cmd(ip, port, {"brightness": 1})
-    return ok_w or ok_b
+        if force_wake_cmd:
+            payload: dict[str, object] = {"wake": True, "brightness": target_bright}
+            if target_url:
+                payload["url"] = target_url
+            return _wallpanel_cmd(ip, port, payload)
+        return _wallpanel_cmd(ip, port, {"brightness": target_bright})
+    return _wallpanel_cmd(ip, port, {"wake": False, "brightness": 1})
 
 
 def _is_night_window(now_dt: datetime, start_hhmm: str, end_hhmm: str) -> bool:
@@ -1682,10 +1690,10 @@ def wallpanel_sync_loop(port: int) -> None:
                 wp_port = int(cfg.get("wallpanel_port", 2971))
                 wp_mac = str(cfg.get("wallpanel_mac") or "").strip()
                 bright_awake = int(cfg.get("wallpanel_bright_awake", 220))
-                bright_standby = int(cfg.get("wallpanel_bright_standby", 170))
+                bright_standby = int(cfg.get("wallpanel_bright_standby", 70))
                 sleep_after = int(cfg.get("wallpanel_idle_sleep_sec", 90))
                 mode = str(cfg.get("wallpanel_mode") or "standby")
-                if mode not in ("standby", "always_ai", "always_clock", "sleep"):
+                if mode not in ("standby", "always_ai", "always_clock", "always_minimal", "sleep"):
                     mode = "standby"
                 night_sleep = bool(cfg.get("wallpanel_night_sleep", True))
                 in_night = _is_night_window(
@@ -1700,7 +1708,7 @@ def wallpanel_sync_loop(port: int) -> None:
                 if (mode == "sleep" and idle >= sleep_after) or (night_sleep and in_night and idle >= sleep_after):
                     should_sleep = True
                     desired_state = "asleep"
-                    view_mode = "clock"
+                    view_mode = "minimal"
                     target_bright = 1
                 else:
                     should_sleep = False
@@ -1708,6 +1716,10 @@ def wallpanel_sync_loop(port: int) -> None:
                         desired_state = "awake"
                         view_mode = "ai"
                         target_bright = bright_awake
+                    elif mode == "always_minimal":
+                        desired_state = "standby"
+                        view_mode = "minimal"
+                        target_bright = bright_awake if idle < sleep_after else bright_standby
                     elif mode == "always_clock":
                         desired_state = "standby"
                         view_mode = "clock"
@@ -1719,7 +1731,7 @@ def wallpanel_sync_loop(port: int) -> None:
                             target_bright = bright_awake
                         else:
                             desired_state = "standby"
-                            view_mode = "clock"
+                            view_mode = "minimal"
                             target_bright = bright_standby
 
                 if not active_ip and not wp_mac:
@@ -1728,8 +1740,10 @@ def wallpanel_sync_loop(port: int) -> None:
                     if state != "asleep":
                         state = "asleep"
                         last_bright_sent = 1
-                        _wallpanel_set_screen(active_ip, wp_port, False, bright_awake)
+                        _wallpanel_set_screen(active_ip, wp_port, False, 1)
                 else:
+                    lan_ip = detect_lan_ip()
+                    target_url = f"http://{lan_ip}:{port}" if (lan_ip and not lan_ip.startswith("127.")) else ""
                     wp_st = None
                     if (now - last_url_check_ts) >= 15.0 or last_wake_ts == 0.0:
                         last_url_check_ts = now
@@ -1738,39 +1752,49 @@ def wallpanel_sync_loop(port: int) -> None:
                             discovered = _discover_ip_from_arp(wp_mac) if wp_mac else None
                             if not discovered and (now - last_subnet_scan_ts) >= 45.0:
                                 last_subnet_scan_ts = now
-                                discovered = _discover_wallpanel_on_subnet(detect_lan_ip(), wp_port, wp_mac)
+                                discovered = _discover_wallpanel_on_subnet(lan_ip, wp_port, wp_mac)
                             if discovered and discovered != active_ip:
                                 active_ip = discovered
                                 save_config({"wallpanel_ip": active_ip})
                                 wp_st = _wallpanel_state(active_ip, wp_port)
 
-                    if isinstance(wp_st, dict):
-                        lan_ip = detect_lan_ip()
-                        if lan_ip and not lan_ip.startswith("127."):
-                            target_url = f"http://{lan_ip}:{port}"
-                            cur_url = str(wp_st.get("currentUrl") or "").strip()
-                            if cur_url.rstrip("/") != target_url.rstrip("/") and (now - last_url_push_ts) >= 15.0:
-                                if _wallpanel_cmd(active_ip, wp_port, {"url": target_url}):
-                                    last_url_push_ts = now
+                    screen_is_off = isinstance(wp_st, dict) and (wp_st.get("screenOn") is False)
+                    need_wake_cmd = (state == "asleep") or screen_is_off
+                    need_bright_cmd = (last_bright_sent != target_bright) or (state != desired_state) or (last_wake_ts == 0.0)
 
-                    need_wake = (
-                        (state == "asleep")
-                        or (state != desired_state)
-                        or (last_bright_sent != target_bright)
-                        or (last_wake_ts == 0.0)
-                        or ((now - last_wake_ts) >= 20.0)
-                        or (isinstance(wp_st, dict) and wp_st.get("screenOn") is False)
-                    )
-                    if not need_wake and wp_st is None and (now - last_wake_ts) >= 5.0:
-                        st_chk = _wallpanel_state(active_ip, wp_port)
-                        if isinstance(st_chk, dict) and st_chk.get("screenOn") is False:
-                            need_wake = True
-
-                    if need_wake:
-                        state = desired_state
-                        if _wallpanel_set_screen(active_ip, wp_port, True, target_bright):
+                    url_pushed_now = False
+                    if need_wake_cmd:
+                        if _wallpanel_set_screen(
+                            active_ip,
+                            wp_port,
+                            True,
+                            target_bright,
+                            target_url=target_url,
+                            force_wake_cmd=True,
+                        ):
+                            state = desired_state
                             last_wake_ts = now
                             last_bright_sent = target_bright
+                            if target_url:
+                                last_url_push_ts = now
+                                url_pushed_now = True
+                    elif need_bright_cmd:
+                        if _wallpanel_set_screen(
+                            active_ip,
+                            wp_port,
+                            True,
+                            target_bright,
+                            force_wake_cmd=False,
+                        ):
+                            state = desired_state
+                            last_wake_ts = now
+                            last_bright_sent = target_bright
+
+                    if not url_pushed_now and target_url and isinstance(wp_st, dict):
+                        cur_url = str(wp_st.get("currentUrl") or "").strip()
+                        if cur_url.rstrip("/") != target_url.rstrip("/") and (now - last_url_push_ts) >= 15.0:
+                            if _wallpanel_cmd(active_ip, wp_port, {"url": target_url}):
+                                last_url_push_ts = now
 
                 _WAKE_STATE["wallpanel"] = {
                     "ip": active_ip,

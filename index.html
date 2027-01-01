@@ -70,6 +70,7 @@
   --fs-clock-sec:20px;
   --fs-date:14px;
   --fs-wtemp:40px;
+  --fs-minimal:108px;
 
   /* Component Geometry */
   --dock-height:28px;
@@ -83,6 +84,7 @@
     --gauge-size:clamp(100px,40vh,136px);
     --fs-clock:clamp(52px,10.5vw,92px);
     --fs-wtemp:clamp(36px,6.2vw,56px);
+    --fs-minimal:clamp(92px,22vw,168px);
   }
 }
 
@@ -172,6 +174,72 @@ html,body{
 }
 .app.mode-sys .grid,.app.mode-sys .standby-grid,.app.mode-sys .deck-grid{display:none}
 .app.mode-sys .sys-grid{display:grid}
+
+/* Minimal iPhone StandBy Clock Mode (Power Saving) */
+.minimal-view{
+  display:none;
+  position:fixed;
+  top:0;right:0;bottom:0;left:0;
+  background:var(--bg-canvas);
+  z-index:40;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  padding:var(--sp-5);
+  cursor:pointer;
+  text-align:center;
+}
+.app.mode-minimal .grid,
+.app.mode-minimal .standby-grid,
+.app.mode-minimal .deck-grid,
+.app.mode-minimal .sys-grid,
+.app.mode-minimal .dock{display:none}
+.app.mode-minimal .minimal-view{display:flex}
+.min-wrap{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  transition:transform 0.6s ease;
+}
+.min-time{
+  font-size:var(--fs-minimal);
+  font-weight:800;
+  line-height:0.95;
+  letter-spacing:-3px;
+  color:var(--fg-primary);
+}
+.min-colon{
+  color:var(--accent-claude);
+  opacity:0.9;
+}
+.min-meta{
+  margin-top:var(--sp-4);
+  font-size:var(--fs-title);
+  font-weight:600;
+  color:var(--fg-muted);
+  letter-spacing:0.4px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+}
+.min-meta > * + *{margin-left:var(--sp-3)}
+.min-batt{font-weight:800;color:var(--fg-muted)}
+.min-batt.low{color:var(--state-danger)}
+.min-batt.high{color:var(--state-warn)}
+.min-batt.chg{color:var(--state-ok)}
+.min-hint{
+  position:fixed;
+  bottom:var(--sp-4);
+  left:0;
+  right:0;
+  text-align:center;
+  font-size:var(--fs-xs);
+  font-weight:600;
+  color:var(--bg-surface-3);
+  letter-spacing:0.6px;
+}
 
 .pomo-streak.hot{
   background:var(--state-ok-soft);
@@ -1015,6 +1083,7 @@ html,body{
     --fs-clock-sec:24px;
     --fs-date:16px;
     --fs-wtemp:52px;
+    --fs-minimal:148px;
   }
   @supports (width: clamp(1px, 2px, 3px)){
     :root{
@@ -1022,6 +1091,7 @@ html,body{
       --fs-hero:clamp(28px,3.2vw,38px);
       --fs-clock:clamp(72px,9vw,120px);
       --fs-wtemp:clamp(44px,5vw,64px);
+      --fs-minimal:clamp(120px,18vw,210px);
     }
   }
   .app{
@@ -1046,6 +1116,7 @@ html,body{
     --safe-top-offset:var(--sp-4);
     --gauge-size:112px;
     --fs-clock:52px;
+    --fs-minimal:76px;
   }
   .app{
     position:relative;
@@ -1455,6 +1526,15 @@ html,body{
     </section>
   </div>
 
+  <!-- Minimal iPhone StandBy Clock Mode (Power Saving) -->
+  <div class="minimal-view" id="minimalView" aria-label="StandBy Minimal Clock">
+    <div class="min-wrap" id="minWrap">
+      <div class="min-time num"><span id="minH">--</span><span class="min-colon">:</span><span id="minM">--</span></div>
+      <div class="min-meta num"><span id="minDate">--</span><span>·</span><span id="minLunar">--</span><span id="minTemp"></span><span class="min-batt" id="minBatt"></span></div>
+    </div>
+    <div class="min-hint">Chạm để mở bảng điều khiển</div>
+  </div>
+
   <!-- Integrated Bottom Telemetry Dock -->
   <footer class="dock num">
     <div class="dock-left">
@@ -1497,9 +1577,10 @@ html,body{
     <div class="msec-full">
       <h4>Chế độ màn hình phụ &amp; Thời tiết</h4>
       <div class="pbtns" id="modeBtns">
-        <button class="pbtn" type="button" data-mode="standby">Tự động (AI/Đồng hồ)</button>
+        <button class="pbtn" type="button" data-mode="standby">Tự động (AI / Đồng hồ lớn)</button>
+        <button class="pbtn" type="button" data-mode="always_minimal">Luôn Đồng hồ lớn</button>
+        <button class="pbtn" type="button" data-mode="always_clock">Luôn Đồng hồ + Thời tiết</button>
         <button class="pbtn" type="button" data-mode="always_ai">Luôn AI</button>
-        <button class="pbtn" type="button" data-mode="always_clock">Luôn Đồng hồ</button>
         <button class="pbtn" type="button" data-mode="sleep">Tắt khi nghỉ</button>
       </div>
       <div class="city-row">
@@ -1508,7 +1589,7 @@ html,body{
       </div>
     </div>
     <div class="mnote">
-      Claude lấy % thật từ Claude Desktop. Antigravity tính theo log cục bộ trên Mac. Chế độ Tự động chuyển Đồng hồ + Thời tiết khi nghỉ 90s và tự tắt khuya 23:00–07:00.
+      Chế độ Tự động chuyển sang Đồng hồ lớn kiểu StandBy (giảm sáng tiết kiệm pin) khi ngừng thao tác 90s hoặc khi tắt máy tính, và tự tối khuya 23:00–07:00. Chạm màn hình bất kỳ để mở lại đầy đủ.
     </div>
   </div>
 </div>
@@ -1526,7 +1607,11 @@ html,body{
   var COL_CLAUDE = css.getPropertyValue("--accent-claude").trim();
   var COL_AGY = css.getPropertyValue("--accent-agy").trim();
   var currentView = "ai";
+  var lastFullView = "clock";
   var manualOverride = null;
+  var lastMinH = "";
+  var lastMinM = "";
+  var lastShiftKey = -1;
   var lastServerView = null;
   var lastWeatherFetch = 0;
   var offlineStreak = 0;
@@ -1554,8 +1639,10 @@ html,body{
 
   function renderBattery(level, charging){
     var pill = $("dockBatt");
+    var mEl = $("minBatt");
     if(level == null || isNaN(level)){
       pill.className = "batt-pill num";
+      if(mEl) mEl.textContent = "";
       return;
     }
     var pct = Math.max(0, Math.min(100, Math.round(Number(level))));
@@ -1563,15 +1650,19 @@ html,body{
     if(!chg && pct <= 25){
       pill.className = "batt-pill num show low";
       pill.textContent = "🔋 CẮM SẠC " + pct + "%";
+      if(mEl){ mEl.className = "min-batt low"; mEl.textContent = "· 🔋 CẮM SẠC " + pct + "%"; }
     } else if(chg && pct >= 80){
       pill.className = "batt-pill num show high";
       pill.textContent = "⚡ RÚT SẠC " + pct + "%";
+      if(mEl){ mEl.className = "min-batt high"; mEl.textContent = "· ⚡ RÚT SẠC " + pct + "%"; }
     } else if(chg){
       pill.className = "batt-pill num show chg";
       pill.textContent = "⚡ " + pct + "%";
+      if(mEl){ mEl.className = "min-batt chg"; mEl.textContent = "· ⚡ " + pct + "%"; }
     } else {
       pill.className = "batt-pill num show";
       pill.textContent = "🔋 " + pct + "%";
+      if(mEl){ mEl.className = "min-batt"; mEl.textContent = "· 🔋 " + pct + "%"; }
     }
   }
 
@@ -2056,13 +2147,30 @@ html,body{
     var ss = pad2(now.getSeconds());
     var days = ["Chủ Nhật","Thứ Hai","Thứ Ba","Thứ Tư","Thứ Năm","Thứ Sáu","Thứ Bảy"];
     var dShort = ["CN","T2","T3","T4","T5","T6","T7"];
-    $("clock").textContent = hh + ":" + mm + ":" + ss;
-    $("sbTime").textContent = hh + ":" + mm;
-    $("sbSec").textContent = ":" + ss;
-    $("sbDate").textContent = days[now.getDay()] + ", " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1) + "/" + now.getFullYear();
-    $("sbLunar").textContent = formatLunarText(now.getDate(), now.getMonth() + 1, now.getFullYear());
-    $("sbTet").textContent = getTetCountdownText(now.getDate(), now.getMonth() + 1, now.getFullYear());
-    $("sbDayTag").textContent = dShort[now.getDay()] + " " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1);
+    if(hh !== lastMinH){ lastMinH = hh; $("minH").textContent = hh; }
+    if(mm !== lastMinM){
+      lastMinM = mm;
+      $("minM").textContent = mm;
+      var lShort = solarToLunar(now.getDate(), now.getMonth() + 1, now.getFullYear(), 7);
+      $("minDate").textContent = dShort[now.getDay()] + ", " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1);
+      $("minLunar").textContent = "ÂL " + lShort.day + "/" + lShort.month + (lShort.leap ? "N" : "");
+      var sKey = Math.floor(now.getMinutes() / 5);
+      if(sKey !== lastShiftKey){
+        lastShiftKey = sKey;
+        var shifts = [[0,0],[5,-4],[-5,4],[6,3],[-6,-3],[3,5],[-3,-5]];
+        var sh = shifts[sKey % shifts.length];
+        $("minWrap").style.transform = "translate(" + sh[0] + "px," + sh[1] + "px)";
+      }
+    }
+    if(currentView !== "minimal"){
+      $("clock").textContent = hh + ":" + mm + ":" + ss;
+      $("sbTime").textContent = hh + ":" + mm;
+      $("sbSec").textContent = ":" + ss;
+      $("sbDate").textContent = days[now.getDay()] + ", " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1) + "/" + now.getFullYear();
+      $("sbLunar").textContent = formatLunarText(now.getDate(), now.getMonth() + 1, now.getFullYear());
+      $("sbTet").textContent = getTetCountdownText(now.getDate(), now.getMonth() + 1, now.getFullYear());
+      $("sbDayTag").textContent = dShort[now.getDay()] + " " + pad2(now.getDate()) + "/" + pad2(now.getMonth() + 1);
+    }
     tickPomo();
     updateNightVeil();
   }
@@ -2071,16 +2179,20 @@ html,body{
     if(mode === "clock") currentView = "clock";
     else if(mode === "deck") currentView = "deck";
     else if(mode === "sys") currentView = "sys";
+    else if(mode === "minimal") currentView = "minimal";
     else currentView = "ai";
+    if(currentView !== "minimal") lastFullView = currentView;
     var root = $("appRoot");
     if(currentView === "clock") root.className = "app mode-clock";
     else if(currentView === "deck") root.className = "app mode-deck";
     else if(currentView === "sys") root.className = "app mode-sys";
+    else if(currentView === "minimal") root.className = "app mode-minimal";
     else root.className = "app";
     $("vtabAi").className = "cfg-btn vtab" + (currentView === "ai" ? " on" : "");
     $("vtabClock").className = "cfg-btn vtab" + (currentView === "clock" ? " on" : "");
     $("vtabDeck").className = "cfg-btn vtab" + (currentView === "deck" ? " on" : "");
     $("vtabSys").className = "cfg-btn vtab" + (currentView === "sys" ? " on" : "");
+    if(currentView !== "minimal") tickClock();
   }
 
   function wSvg(iconKey, size){
@@ -2138,6 +2250,7 @@ html,body{
     if(cur){
       $("wIcon").innerHTML = wSvg(cur.icon, 44);
       $("wTemp").textContent = cur.temp_c + "°";
+      $("minTemp").textContent = "· " + cur.temp_c + "°";
       $("wDesc").textContent = cur.desc || "--";
       $("wFeels").textContent = "Cảm giác " + cur.feels_like_c + "° · " + cur.today_low + "°/" + cur.today_high + "°";
       if(aq && aq.pm2_5 != null){
@@ -2413,7 +2526,7 @@ html,body{
           $("sysBadgeTxt").textContent = "OFFLINE";
           if(!wasOffline && !(pomoRunning && currentView === "deck")){
             manualOverride = null;
-            applyView("clock");
+            applyView("minimal");
           }
           if(!lastWeatherFetch || (Date.now() - lastWeatherFetch) >= 900000){
             fetchWeatherDirect();
@@ -2477,6 +2590,18 @@ html,body{
   $("sbAiRow").addEventListener("click", function(){
     manualOverride = "ai";
     applyView("ai");
+  });
+  var clockWellEl = document.querySelector(".clock-well");
+  if(clockWellEl){
+    clockWellEl.style.cursor = "pointer";
+    clockWellEl.addEventListener("click", function(){
+      manualOverride = "minimal";
+      applyView("minimal");
+    });
+  }
+  $("minimalView").addEventListener("click", function(){
+    manualOverride = lastFullView || "clock";
+    applyView(manualOverride);
   });
   $("btnWRefresh").addEventListener("click", function(){
     $("wUpdated").textContent = "...";

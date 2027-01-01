@@ -28,6 +28,7 @@ Biến chiếc **điện thoại Android cũ** bỏ không thành **màn hình t
 **Tính năng chăm sóc pin & mắt tự động:**
 - Hiển thị **pin điện thoại** ngay góc phải thanh đáy: cảnh báo đỏ **`CẮM SẠC`** khi `≤ 25%` và vàng **`RÚT SẠC`** khi đang sạc `≥ 80%`.
 - Tự **gửi thông báo nhắc cắm/rút sạc lên máy tính** (chống lặp 30 phút).
+- **Chế độ Đồng hồ lớn tối giản kiểu iPhone StandBy (tiết kiệm pin):** khi không thao tác trên máy tính (`≥ 90s`) hoặc khi tắt máy tính, màn hình tự chuyển sang nền đen tuyền chỉ còn **giờ phút khổng lồ `HH:MM`** kèm dòng nhỏ ngày/âm lịch/nhiệt độ/pin, tự hạ độ sáng dịu mắt (`70`), chỉ cập nhật theo phút và dịch chuyển nhẹ mỗi 5 phút (chạm vào màn hình bất kỳ để mở lại đầy đủ, hoặc chạm mặt đồng hồ ở màn 2 để bật thủ công).
 - Tự **làm tối dịu mắt ban đêm (`23:00 – 07:00`)** — chạm màn hình để xem giờ tạm trong 15 giây.
 - Chừa sẵn góc phải thanh đáy (`48px`) để không bị nút menu nổi của WallPanel che mất.
 
@@ -166,9 +167,9 @@ File `config.json` được tự tạo và nằm trong `.gitignore` (xem mẫu t
 | `weather_city` | `""` | Để trống = tự xác định theo IP; nhập tên thành phố để ghim cố định |
 | `wallpanel_ip` | `""` | IP điện thoại chạy WallPanel (server tự điền lần đầu mở từ Android) |
 | `wallpanel_mac` | `""` | MAC điện thoại để tự tìm lại IP qua ARP nếu router đổi IP |
-| `wallpanel_mode` | `"standby"` | `"standby"`, `"always_ai"`, `"always_clock"`, `"sleep"` |
+| `wallpanel_mode` | `"standby"` | `"standby"` (AI ↔ Đồng hồ lớn), `"always_minimal"`, `"always_clock"`, `"always_ai"`, `"sleep"` |
 | `wallpanel_bright_awake` | `220` | Độ sáng lúc làm việc (`20–255`) |
-| `wallpanel_bright_standby` | `170` | Độ sáng dịu mắt lúc hiện Đồng hồ (`20–255`) |
+| `wallpanel_bright_standby` | `70` | Độ sáng dịu mắt lúc hiện Đồng hồ lớn (`20–255`) |
 | `wallpanel_idle_sleep_sec` | `90` | Số giây ngừng thao tác trước khi chuyển sang Đồng hồ |
 | `wallpanel_night_sleep` | `true` | Tự tắt/tối màn hình ban đêm khi máy tính nghỉ |
 | `wallpanel_night_start` / `end` | `"23:00"` / `"07:00"` | Khung giờ ban đêm (`HH:MM`) |
