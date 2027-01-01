@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1216,6 +1217,55 @@ def _discover_ip_from_arp(target_mac: str) -> str | None:
     return None
 
 
+def _discover_wallpanel_on_subnet(lan_ip: str, wp_port: int, target_mac: str = "") -> str | None:
+    """Probe the local /24 subnet for WallPanel HTTP REST API when ARP cache is cold."""
+    if not lan_ip or lan_ip.startswith("127."):
+        return None
+    octets = lan_ip.split(".")
+    if len(octets) != 4:
+        return None
+    prefix = ".".join(octets[:3]) + "."
+
+    def _probe(host_num: int) -> str | None:
+        ip = f"{prefix}{host_num}"
+        if ip == lan_ip:
+            return None
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(0.35)
+        try:
+            if s.connect_ex((ip, wp_port)) == 0:
+                return ip
+        except OSError:
+            pass
+        finally:
+            s.close()
+        return None
+
+    with ThreadPoolExecutor(max_workers=48) as ex:
+        hits = [ip for ip in ex.map(_probe, range(1, 255)) if ip]
+    if not hits:
+        return None
+
+    time.sleep(0.15)
+
+    def _verify(ip: str) -> bool:
+        for attempt in range(2):
+            if isinstance(_wallpanel_state(ip, wp_port), dict):
+                return True
+            if attempt == 0:
+                time.sleep(0.2)
+        return False
+
+    if target_mac:
+        arp_ip = _discover_ip_from_arp(target_mac)
+        if arp_ip and arp_ip in hits and _verify(arp_ip):
+            return arp_ip
+    for ip in hits:
+        if _verify(ip):
+            return ip
+    return None
+
+
 def _wallpanel_cmd(ip: str, port: int, payload: dict) -> bool:
     if not ip:
         return False
@@ -1620,6 +1670,7 @@ def wallpanel_sync_loop(port: int) -> None:
     last_bright_sent = -1
     last_url_check_ts = 0.0
     last_url_push_ts = 0.0
+    last_subnet_scan_ts = 0.0
 
     while True:
         try:
@@ -1683,8 +1734,11 @@ def wallpanel_sync_loop(port: int) -> None:
                     if (now - last_url_check_ts) >= 15.0 or last_wake_ts == 0.0:
                         last_url_check_ts = now
                         wp_st = _wallpanel_state(active_ip, wp_port)
-                        if wp_st is None and wp_mac:
-                            discovered = _discover_ip_from_arp(wp_mac)
+                        if wp_st is None:
+                            discovered = _discover_ip_from_arp(wp_mac) if wp_mac else None
+                            if not discovered and (now - last_subnet_scan_ts) >= 45.0:
+                                last_subnet_scan_ts = now
+                                discovered = _discover_wallpanel_on_subnet(detect_lan_ip(), wp_port, wp_mac)
                             if discovered and discovered != active_ip:
                                 active_ip = discovered
                                 save_config({"wallpanel_ip": active_ip})
